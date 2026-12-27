@@ -10,6 +10,7 @@ from pathlib import Path
 import sqlite3
 import time
 
+from unskip_schedule import SCHEMA, WEEK, banner, describe, normalize, planning_year, store_schedule
 from unskip_rules import (
     activate, assess, check_text, reminder, review_question, save_goals, save_plan, validate_action,
 )
@@ -42,6 +43,7 @@ def connect(folder):
             reason TEXT, fallback TEXT, created TEXT
         );
     """)
+    db.execute(SCHEMA)
     return db
 
 
@@ -59,12 +61,15 @@ def claim(db, now, signal_stamp=None):
             if not result.rowcount:
                 return None
         row = db.execute("""
-            SELECT id, title FROM plans
-            WHERE start <= ? AND NOT EXISTS (
+            SELECT id, title FROM plans LEFT JOIN schedules s ON s.plan=plans.id
+            WHERE start != '' AND start <= ?
+            AND (s.begins IS NULL OR s.begins <= ?)
+            AND (s.weekdays IS NULL OR s.weekdays='daily' OR instr(s.weekdays, ?) > 0)
+            AND NOT EXISTS (
                 SELECT 1 FROM days WHERE plan = plans.id AND day = ?
             )
             ORDER BY start, id LIMIT 1
-        """, (now.strftime("%H:%M"), day)).fetchone()
+        """, (now.strftime("%H:%M"), day, WEEK[now.weekday()], day)).fetchone()
         if row:
             db.execute("INSERT INTO days VALUES (?, ?, 'shown')", (row[0], day))
             return row[0], reminder(db, row[0], row[1], now.date())
@@ -97,7 +102,11 @@ def ask(prompt, optional=False):
 
 
 def onboard(db):
-    print("What are your resolutions? Enter one per line, then a blank line.")
+    year = planning_year(date.today())
+    if sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.environ.get("TERM") != "dumb":
+        print(f"\033[36m{banner(year)}\033[0m")
+    print(f"✨ What would you like to do in {year}?")
+    print("Type, paste or dictate your resolutions. One per line, then a blank line.")
     goals = []
     while goal := ask("> ", optional=True):
         goals.append(goal)
@@ -115,28 +124,29 @@ def onboard(db):
         print("Unknown number. List saved. Run init again to choose.")
         return
     key = int(choice)
-    reason = ask("What makes this important to you? (optional) ", True)
-    print("Think about last week's schedule. What would have fitted on a busy day?")
-    action = ask("Daily action to show in your reminder: ")
-    fallback = ask("Smaller alternative for difficult days: ")
-    while True:
-        try:
-            start = datetime.strptime(ask("Local time (HH:MM): "), "%H:%M").strftime("%H:%M")
-            break
-        except ValueError:
-            print("Use a time from 00:00 to 23:59.")
+    reason = ask("Why? (optional) ", True)
+    action = ask("What will you do? ")
+    fallback = ask("Smaller option (optional): ", True) or "Resume when it fits."
+    entry = ask("Reminder [HH:MM mon,wed from YYYY-MM-DD] or Enter for tracking only: ", True)
+    timing, _, begins = entry.partition("from ")
+    parts = timing.split()
+    start = parts[0] if parts else ""
+    weekdays = parts[1] if len(parts) > 1 else "daily"
+    if len(parts) > 2:
+        raise ValueError("Use HH:MM and optional comma-separated weekdays.")
+    schedule = normalize(start, begins, weekdays)
     print(f"\nGoal: {pending[key]}")
     if reason:
         print(f"Why: {reason}")
-    print(f"Every day from {start}: {action}\nSmaller option: {fallback}")
-    _, warnings = assess(db, key, reason, action, fallback, start)
+    print(f"{describe(start, *schedule)} · {action}\nSmaller option: {fallback}")
+    _, warnings = assess(db, key, reason, action, fallback, start, begins, weekdays)
     for warning in warnings:
         print(warning)
     if ask("Is this realistic and safe for you and others? Activate [y/N] ", True).lower() not in ("yes", "y"):
         print("Goal saved for later. The proposed schedule was discarded.")
         return
-    plan = activate(db, key, reason, action, fallback, start)
-    print(f"Activated daily commitment #{plan}.")
+    plan = activate(db, key, reason, action, fallback, start, begins, weekdays)
+    print(f"Saved commitment #{plan}.")
 
 
 def review(db, today, plan_id=None):
@@ -157,6 +167,15 @@ def review(db, today, plan_id=None):
         return
     for key, title, goal, fallback, created, full, partial, skipped in rows:
         print(f"[{key}] {goal or title}")
+        schedule = db.execute("""SELECT start, begins, weekdays, annual FROM plans
+                                LEFT JOIN schedules ON plan=id WHERE id=?""", (key,)).fetchone()
+        print(f"  {describe(*schedule)}")
+        if schedule[3]:
+            year = max(today.year, date.fromisoformat(schedule[1]).year)
+            logged = db.execute("""SELECT COUNT(*) FROM days WHERE plan=? AND state='done'
+                                   AND day BETWEEN ? AND ?""",
+                                (key, f"{year}-01-01", today.isoformat())).fetchone()[0]
+            print(f"  {year} · {logged}/{schedule[3]} completed days")
         if created:
             print(f"  Since {created} · {title} · Smaller option: {fallback}")
         print(f"  Last 7 days: {full} completed, {partial} partial, {skipped} skipped")
@@ -179,6 +198,7 @@ def handle_hook(folder):
         if not path.is_file():
             return
         with closing(sqlite3.connect(path, timeout=0.15)) as db:
+            db.execute(SCHEMA)
             row = claim(db, datetime.now())
         if row:
             print(json.dumps({"systemMessage": f"Unskip [{row[0]}] {row[1]}"}))
@@ -189,22 +209,26 @@ def handle_hook(folder):
 def conversation_plan(db, confirmed):
     """Preview without saving, then activate only a confirmed plan."""
     plan = json.load(sys.stdin)
-    fields = ("goal", "reason", "action", "fallback", "start")
-    if not isinstance(plan, dict) or set(plan) != set(fields):
-        raise ValueError("Expected goal, reason, action, fallback and start.")
+    fields = ("goal", "reason", "action", "fallback", "start", "begins", "weekdays", "annual")
+    if not isinstance(plan, dict) or set(plan).difference(fields):
+        raise ValueError("Expected a resolution with an action and optional timing.")
     if not all(isinstance(value, str) for value in plan.values()):
         raise ValueError("Use text for every plan field.")
-    goal, reason, action, fallback, start = [plan[key].strip() for key in fields]
+    goal, reason, action, fallback, start, begins, weekdays, annual = (
+        plan.get(name, "").strip() for name in fields
+    )
     check_text(goal)
-    data = (reason, action, fallback, start)
+    fallback = fallback or "Resume when it fits."
+    schedule = normalize(start, begins, weekdays, annual)
+    data = (reason, action, fallback, start, begins, weekdays, annual)
     with db:
         db.execute("BEGIN IMMEDIATE")
         existing = db.execute("""
             SELECT p.id FROM resolutions r JOIN plans p ON p.id=r.plan
             WHERE r.goal=? AND r.reason=? AND p.title=? AND r.fallback=? AND p.start=?
-        """, (goal, *data)).fetchone()
+        """, (goal, *data[:4])).fetchone()
         if existing:
-            print(f"Already active as #{existing[0]}.")
+            print(f"Already active as #{existing[0]}. Use schedule to change reminders.")
             return
         pending = db.execute("SELECT id FROM resolutions WHERE goal=? AND plan IS NULL", (goal,)).fetchone()
         key = pending[0] if pending else db.execute(
@@ -212,16 +236,25 @@ def conversation_plan(db, confirmed):
         _, warnings = assess(db, key, *data)
         if confirmed:
             number = save_plan(db, key, *data)
-            print(f"Activated daily commitment #{number}.")
+            print(f"Saved commitment #{number}.")
         else:
             db.rollback()
             print(json.dumps({"goal": goal, "reason": reason, "action": action,
-                              "fallback": fallback, "start": start, "checks": warnings}))
+                              "fallback": fallback, "schedule": describe(start, *schedule), "checks": warnings}))
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("welcome", help="Show this planning year and opening question")
+    timing = commands.add_parser("schedule", help="Change reminders without losing history")
+    timing.add_argument("id", type=int)
+    mode = timing.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--at", metavar="HH:MM")
+    mode.add_argument("--quiet", action="store_true", help="Track without reminders")
+    timing.add_argument("--days", help="daily or mon,wed,fri")
+    timing.add_argument("--from", dest="begins")
+    timing.add_argument("--annual", help="Target completed days per calendar year")
     commands.add_parser("hook", help="Handle an agent Stop event from stdin")
     plan = commands.add_parser("plan", help="Preview an agent-supplied JSON plan from stdin")
     plan.add_argument("--confirm", action="store_true", help="Save a reviewed plan")
@@ -242,13 +275,32 @@ def main():
     viewer.add_argument("--scheduled", action="store_true",
                         help="Check the clock independently of coding sessions")
     args = parser.parse_args()
+    if args.command == "welcome":
+        today = date.today()
+        print(f"✨ Unskip · {planning_year(today)}   (local date {today})")
+        return
     folder = data_dir()
     if args.command == "hook":
         handle_hook(folder)
         return
     with closing(connect(folder)) as db, db:
         today = datetime.now().date().isoformat()
-        if args.command == "plan":
+        if args.command == "schedule":
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT annual,begins,weekdays FROM plans LEFT JOIN schedules ON plan=id WHERE id=?",
+                             (args.id,)).fetchone()
+            if row is None:
+                parser.error("Unknown commitment")
+            annual = args.annual if args.annual is not None else str(row[0] or "")
+            start = args.at or ""
+            try:
+                schedule = normalize(start, args.begins or row[1] or "", args.days or row[2] or "daily", annual)
+            except ValueError as error:
+                parser.error(str(error))
+            db.execute("UPDATE plans SET start=? WHERE id=?", (start, args.id))
+            store_schedule(db, args.id, schedule)
+            print(f"[{args.id}] {describe(start, *schedule)}")
+        elif args.command == "plan":
             try:
                 conversation_plan(db, args.confirm)
             except ValueError as error:
@@ -279,13 +331,13 @@ def main():
             print(f"Added #{result.lastrowid} for {start} daily.")
         elif args.command == "status":
             rows = db.execute("""
-                SELECT id, start, title, COALESCE(state, 'unrecorded')
-                FROM plans LEFT JOIN days ON plan = id AND day = ?
+                SELECT id, start, title, COALESCE(state, 'unrecorded'), begins, weekdays, annual
+                FROM plans LEFT JOIN days d ON d.plan = id AND day = ? LEFT JOIN schedules s ON s.plan=id
                 ORDER BY start, id
             """, (today,)).fetchall()
-            print(f"{today} · {len(rows)} daily commitments")
-            for key, start, title, state in rows:
-                print(f"[{key}] {start}  {title}  ({state})")
+            print(f"{today} · {len(rows)} commitments")
+            for key, start, title, state, begins, weekdays, annual in rows:
+                print(f"[{key}] {describe(start, begins, weekdays, annual)}  {title}  ({state})")
         elif args.command in outcomes:
             row = db.execute("""SELECT created FROM plans p LEFT JOIN resolutions r
                                 ON p.id=r.plan WHERE p.id=?""", (args.id,)).fetchone()

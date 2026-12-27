@@ -1,7 +1,8 @@
 """Local checks and message selection shared by the two setup interfaces."""
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 import re
 
+from unskip_schedule import normalize, store_schedule
 from unskip_messages import MESSAGES, REVIEW
 
 
@@ -90,7 +91,7 @@ def validate_action(*fields, daily=True):
             raise ValueError("Choose a daily action longer than zero and shorter than 24 hours.")
 
 
-def assess(db, key, reason, action, fallback, start):
+def assess(db, key, reason, action, fallback, start, begins="", weekdays="daily", annual=""):
     row = db.execute("SELECT goal FROM resolutions WHERE id=? AND plan IS NULL", (key,)).fetchone()
     if not row:
         raise ValueError("Choose a saved resolution that is still pending.")
@@ -103,11 +104,7 @@ def assess(db, key, reason, action, fallback, start):
         validate_action(step)
     if action.casefold() == fallback.casefold():
         raise ValueError("Choose a smaller action for difficult days.")
-    try:
-        if datetime.strptime(start, "%H:%M").strftime("%H:%M") != start:
-            raise ValueError
-    except ValueError:
-        raise ValueError("Use a local time from 00:00 to 23:59.") from None
+    _, days, _ = normalize(start, begins, weekdays, annual)
     main_time, short_time = duration(action), duration(fallback)
     if main_time and short_time and short_time >= main_time:
         raise ValueError("The fallback takes at least as long as the daily action. Shorten it.")
@@ -116,32 +113,37 @@ def assess(db, key, reason, action, fallback, start):
     if main_size and short_size and main_size[1] == short_size[1] and short_size[0] >= main_size[0]:
         warnings.append("The fallback asks for at least as much. Could you reduce the amount?")
     pace = pace_warning(goal, action)
-    if pace:
+    if pace and days == "daily" and start:
         warnings.append(pace)
-    if main_time and main_time + int(start[:2]) * 60 + int(start[3:]) > 1440:
+    if start and main_time and main_time + int(start[:2]) * 60 + int(start[3:]) > 1440:
         warnings.append("This session would run past midnight. Does that fit your schedule?")
     conflicts = db.execute("SELECT COUNT(*) FROM plans WHERE start=?", (start,)).fetchone()[0]
-    if conflicts:
+    if start and conflicts:
         warnings.append(f"You already have {conflicts} commitment(s) at this time.")
     if re.search(r"\bwalk\w*\b.*\bworld\b|\bworld\b.*\bwalk\w*\b", goal, re.I):
         warnings.append("If you mean 40,000 km in one year, that is about 110 km a day. Is a shorter route realistic?")
-    if not re.search(r"\d", action):
-        warnings.append("How will you know when today's action is complete?")
+    if re.search(r"\bTED\s+talk\b", goal, re.I) and not re.search(r"\bTEDx\b", goal, re.I):
+        warnings.append("TED conference, independent TEDx event or another stage? "
+                        "TED takes nominations. TEDx teams select locally. "
+                        "A smaller conference can be a first audience.")
+    if re.search(r"\bsteps?\b", goal, re.I):
+        warnings.append("Count treadmill time, errands and regular breaks once before adding a walk.")
     return goal, warnings
 
 
-def activate(db, key, reason, action, fallback, start):
+def activate(db, key, reason, action, fallback, start, begins="", weekdays="daily", annual=""):
     with db:
         db.execute("BEGIN IMMEDIATE")
-        assess(db, key, reason, action, fallback, start)
-        return save_plan(db, key, reason, action, fallback, start)
+        assess(db, key, reason, action, fallback, start, begins, weekdays, annual)
+        return save_plan(db, key, reason, action, fallback, start, begins, weekdays, annual)
 
 
-def save_plan(db, key, reason, action, fallback, start):
+def save_plan(db, key, reason, action, fallback, start, begins, weekdays, annual):
     # The caller holds a write transaction and has validated the pending goal.
     plan = db.execute("INSERT INTO plans(title,start) VALUES (?,?)", (action, start)).lastrowid
     db.execute("""UPDATE resolutions SET plan=?, reason=?, fallback=?, created=?
                   WHERE id=?""", (plan, reason, fallback, date.today().isoformat(), key))
+    store_schedule(db, plan, normalize(start, begins, weekdays, annual))
     return plan
 
 

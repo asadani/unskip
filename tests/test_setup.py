@@ -47,6 +47,8 @@ class SetupTests(unittest.TestCase):
         save_goals(self.db, ["Read"])
         plan = activate(self.db, 1, "", "Read 10 pages", "One page", "18:00")
         start = datetime.combine(date.today(), datetime.min.time()).replace(hour=18)
+        with self.db:
+            self.db.execute("UPDATE schedules SET begins=?", (start.date().isoformat(),))
         self.assertIn("One page", unskip.claim(self.db, start)[1])
         self.assertEqual(unskip.claim(self.db, start + timedelta(days=1))[1], "Read 10 pages")
         for offset, state in enumerate(["partial", "skipped", "done", "done"], 1):

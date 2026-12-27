@@ -1,6 +1,8 @@
 """Loopback-only, single-session onboarding with server-rendered forms."""
 from contextlib import closing
 from html import escape
+from datetime import date
+from unskip_schedule import planning_year, describe, normalize
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import secrets
 from urllib.parse import parse_qs
@@ -73,8 +75,8 @@ def render(db, fields):
     if stage == "start":
         count = db.execute("SELECT COUNT(*) FROM resolutions WHERE plan IS NULL").fetchone()[0]
         saved = f"{count} saved for later" if count else "Saved on this device"
-        return page(1, f"""<small>Resolution setup</small><h1>What are your resolutions?</h1>
-        <p>Start with a list. Choose one to work on this week and keep the rest for later.</p>
+        return page(1, f"""<small>✨ Unskip · {planning_year(date.today())}</small><h1>What would you like to do in {planning_year(date.today())}?</h1>
+        <p>Type, paste or dictate your list. Rough ideas are welcome.</p>
         <form method="post"><label>One resolution per line
         <textarea autofocus name="goals" rows="5" placeholder="Read 12 books this year&#10;Walk after dinner&#10;Call my parents more often"
         {'' if count else 'required'}>{escape(fields.get('goals',''))}</textarea></label>
@@ -89,9 +91,11 @@ def render(db, fields):
     key = int(next(iter(pending)) if stage == "list" else fields.get("key", ""))
     if key not in pending:
         raise ValueError("This plan is already active or unavailable.")
-    names = ["reason", "action", "fallback", "start"]
+    names = ["reason", "action", "fallback", "start", "begins", "weekdays", "annual"]
     values = [fields.get(name, "").strip() for name in names]
-    reason, action, fallback, start = map(escape, values)
+    values[2] = values[2] or "Resume when it fits."
+    values[5] = values[5] or "daily"
+    reason, action, fallback, start, begins, weekdays, annual = map(escape, values)
     error = ""
     if stage in ("review", "activate"):
         try:
@@ -101,18 +105,24 @@ def render(db, fields):
     if stage in ("list", "edit") or error:
         options = "".join(f'<option value="{i}" {"selected" if i == key else ""}>{escape(title)}</option>'
                           for i, title in pending.items())
-        return page(2, f"""<small>One commitment</small><h1>Plan an ordinary day.</h1>
-        {error}<form method="post"><label>What matters most this week?<select name="key">{options}</select></label>
+        return page(2, f"""<small>One commitment</small><h1>Make it fit your life.</h1>
+        {error}<form method="post"><label>Which goal comes first?<select name="key">{options}</select></label>
         <label>Why does it matter? (optional)<input name="reason" value="{reason}" maxlength="500"></label>
-        <label>Daily action<input required name="action" value="{action}" placeholder="Read 10 pages" maxlength="500"></label>
-        <label>Smaller step for a busy day<input required name="fallback" value="{fallback}" placeholder="Read one page" maxlength="500"></label>
-        <label>Remind me from this time each day<input required type="time" name="start" value="{start}"></label>
+        <label>Action<input required name="action" value="{action}" placeholder="Read 10 pages" maxlength="500"></label>
+        <label>Smaller step (optional)<input name="fallback" value="{fallback}" placeholder="Read one page" maxlength="500"></label>
+        <label>Reminder time (leave blank to track quietly)<input type="time" name="start" value="{start}"></label>
+        <details><summary>Start later, choose days or set an annual target</summary>
+        <label>Start date<input type="date" name="begins" value="{begins}"></label>
+        <label>Reminder days (daily or mon,wed,fri)<input name="weekdays" value="{weekdays}"></label>
+        <label>Completed days per year<input type="number" min="1" max="366" name="annual" value="{annual}"></label>
+        </details>
         <footer><a href="/">Add more goals</a><button name="stage" value="review">Review plan →</button></footer></form>""")
+    schedule = escape(describe(start, *normalize(*values[3:])))
     if stage == "activate":
         plan = activate(db, key, *values)
         return page(4, f"""<small>Plan #{plan} · Saved locally</small><h1>Your plan is active.</h1>
-        <p>With the Unskip hook enabled, your next eligible coding turn from {start} can show the reminder. For standalone delivery, keep this running in a separate terminal from the Unskip folder.</p>
-        <article><code>python unskip.py watch --scheduled</code></article>
+        <article>{schedule}</article>
+        {'<p>Reminders appear at an eligible coding break or in the standalone viewer.</p>' if start else '<p>Saved without reminders. Log progress whenever you like.</p>'}
         <p>Log a completion with <code>python unskip.py done {plan}</code>.</p>
         <p>You can close this tab and stop the setup server with Ctrl+C.</p>
         <a href="/">Choose another resolution</a>""")
@@ -122,12 +132,12 @@ def render(db, fields):
     why = f"<p>{reason}</p>" if reason else ""
     return page(3, f"""<small>Confirm your commitment</small><h1>Does this fit your day?</h1>
     <article><strong>{escape(goal)}</strong>{why}</article>
-    <article><small>Reminder preview · {start} local time</small>
+    <article><small>{schedule}</small>
     <p><code>{action} · Smaller option: {fallback}</code></p></article>{notes}
-    <p>Check that the plan is safe for you and others. If you miss a day, pick up again tomorrow.</p>
+    <p>Check that the plan is safe for you and others. Pick up again when it fits.</p>
     <form method="post">{hidden}<input type="hidden" name="key" value="{key}">
     <footer><button class="secondary" name="stage" value="edit">← Edit plan</button>
-    <button name="stage" value="activate">Activate daily plan</button></footer></form>""")
+    <button name="stage" value="activate">Save plan</button></footer></form>""")
 
 
 def serve(connect_db, open_browser=True):
