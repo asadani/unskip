@@ -75,7 +75,7 @@ The same rule can cover a household task. On Tuesday evenings, show “Bins out 
 
 ## Quotes and encouragement
 
-Build toward a local collection of 500–1,000 entries. Pilot the [starter library](resolution-messages.md) first. Keep three sources distinct in the editor and preview.
+The MVP target is **500 curated messages** stored locally. The current collection has 90 daily messages and 10 review questions. Use the [starter library](resolution-messages.md) as an editorial reference when selecting the remaining 400. Include occasional sharp observations alongside practical prompts and encouragement. Keep three sources distinct in the editor and preview.
 
 - **Published quotations** carry the exact wording, author, work, source link and reuse terms. Verify attribution and permission before distribution.
 - **Our own lines** include observations about behaviour, encouragement and practical prompts. Use the product voice and retain provenance internally.
