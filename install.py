@@ -14,7 +14,7 @@ from unskip_display import MODES, SPINNERS, TIPS
 
 
 ROOT = Path(__file__).resolve().parent
-RUNTIME = ("unskip.py", "unskip_rules.py", "unskip_messages.py", "unskip_web.py", "unskip_schedule.py", "unskip_safety.py", "unskip_display.py")
+RUNTIME = ("unskip.py", "unskip_rules.py", "unskip_messages.py", "unskip_proverbs.py", "unskip_web.py", "unskip_schedule.py", "unskip_safety.py", "unskip_display.py")
 MARKER = ".unskip-install.json"
 
 

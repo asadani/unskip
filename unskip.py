@@ -14,7 +14,7 @@ from unskip_display import MODES, turn_tip, working_line
 from unskip_safety import allowed, screen
 from unskip_schedule import SCHEMA, WEEK, banner, describe, normalize, planning_year, store_schedule
 from unskip_rules import (
-    activate, assess, check_text, reminder, review_question, save_goals, save_plan, validate_action,
+    activate, assess, check_text, pick_message, reminder, review_question, save_goals, save_plan, validate_action,
 )
 
 
@@ -34,6 +34,7 @@ def connect(folder, timeout=5):
             plan INTEGER, day TEXT, state TEXT NOT NULL,
             PRIMARY KEY (plan, day)
         );
+        CREATE TABLE IF NOT EXISTS deferred_alerts (plan INTEGER PRIMARY KEY, day TEXT);
         CREATE TABLE IF NOT EXISTS message_history (
             message TEXT PRIMARY KEY, last_used TEXT NOT NULL
         );
@@ -82,12 +83,13 @@ def claim(db, now, signal_stamp=None, *, viewer=None):
             LEFT JOIN resolutions r ON r.plan=plans.id
             WHERE start != '' AND start <= ?
             AND (s.begins IS NULL OR s.begins <= ?)
+            AND NOT EXISTS (SELECT 1 FROM deferred_alerts WHERE plan=plans.id AND day=?)
             AND (s.weekdays IS NULL OR s.weekdays='daily' OR instr(s.weekdays, ?) > 0)
             AND NOT EXISTS (
                 SELECT 1 FROM days WHERE plan = plans.id AND day = ?
             )
             ORDER BY start, plans.id
-        """, (now.strftime("%H:%M"), day, WEEK[now.weekday()], day))
+        """, (now.strftime("%H:%M"), day, day, WEEK[now.weekday()], day))
         for key, title, goal, reason, fallback in rows:
             if not allowed(title, goal or "", reason or "", fallback or ""):
                 continue
@@ -142,7 +144,7 @@ def onboard(db):
         return
     for key, goal in pending.items():
         print(f"[{key}] {goal}")
-    choice = ask("Which one matters most this week? Enter its number or leave blank to save: ", True)
+    choice = ask("Which one would you like to set up? Enter its number or leave blank to save: ", True)
     if not choice:
         return
     if choice not in {str(key) for key in pending}:
@@ -152,8 +154,14 @@ def onboard(db):
     reason = ask("Why? (optional) ", True)
     action = ask("What will you do? ")
     fallback = ask("Smaller option (optional): ", True) or "Resume when it fits."
-    entry = ask("Reminder [HH:MM mon,wed from YYYY-MM-DD] or Enter for tracking only: ", True)
+    first = date(year, 1, 1)
+    default = first.isoformat() if date.today().month in (1, 12) else "today"
+    entry = ask(f"Reminder [HH:MM mon,wed] or blank to track only. Start {default}, "
+                "or type from today / from YYYY-MM-DD: ", True)
     timing, _, begins = entry.partition("from ")
+    begins = begins.strip() or default
+    if begins.lower() == "today":
+        begins = date.today().isoformat()
     parts = timing.split()
     start = parts[0] if parts else ""
     weekdays = parts[1] if len(parts) > 1 else "daily"
@@ -183,7 +191,9 @@ def review(db, today, plan_id=None):
                COUNT(CASE WHEN d.state='partial' THEN 1 END),
                COUNT(CASE WHEN d.state='skipped' THEN 1 END)
         FROM plans p LEFT JOIN resolutions r ON p.id=r.plan
+        LEFT JOIN schedules s ON s.plan=p.id
         LEFT JOIN days d ON p.id=d.plan AND d.day BETWEEN ? AND ?
+            AND d.day >= COALESCE(s.begins, r.created, '')
         WHERE (? IS NULL OR p.id=?)
         GROUP BY p.id ORDER BY p.id
     """, (since, today.isoformat(), plan_id, plan_id)).fetchall()
@@ -198,15 +208,20 @@ def review(db, today, plan_id=None):
         schedule = db.execute("""SELECT start, begins, weekdays, annual FROM plans
                                 LEFT JOIN schedules ON plan=id WHERE id=?""", (key,)).fetchone()
         print(f"  {describe(*schedule)}")
+        begins = schedule[1] or created or ""
+        if begins > today.isoformat():
+            print("  Upcoming · tracking hasn't started yet.")
+            continue
         if schedule[3]:
-            year = max(today.year, date.fromisoformat(schedule[1]).year)
+            year = today.year
             logged = db.execute("""SELECT COUNT(*) FROM days WHERE plan=? AND state='done'
                                    AND day BETWEEN ? AND ?""",
-                                (key, f"{year}-01-01", today.isoformat())).fetchone()[0]
+                                (key, max(begins, f"{year}-01-01"), today.isoformat())).fetchone()[0]
             print(f"  {year} · {logged}/{schedule[3]} completed days")
         if created:
-            print(f"  Since {created} · {title} · Smaller option: {fallback}")
-        print(f"  Last 7 days: {full} completed, {partial} partial, {skipped} skipped")
+            print(f"  Since {begins} · {title} · Smaller option: {fallback}")
+        window = f"From {begins}" if begins > since else "Last 7 days"
+        print(f"  {window}: {full} completed, {partial} partial, {skipped} skipped")
         if created:
             question = review_question(today, full, partial, skipped, len(rows))
             if question:
@@ -286,7 +301,7 @@ def conversation_plan(db, confirmed):
             WHERE r.goal=? AND r.reason=? AND p.title=? AND r.fallback=? AND p.start=?
         """, (goal, *data[:4])).fetchone()
         if existing:
-            print(f"Already active as #{existing[0]}. Use schedule to change reminders.")
+            print(f"Already saved as #{existing[0]}. Use schedule to change reminders.")
             return
         pending = db.execute("SELECT id FROM resolutions WHERE goal=? AND plan IS NULL", (goal,)).fetchone()
         key = pending[0] if pending else db.execute(
@@ -294,7 +309,7 @@ def conversation_plan(db, confirmed):
         _, warnings = assess(db, key, *data)
         if confirmed:
             number = save_plan(db, key, *data)
-            print(f"Saved commitment #{number}.")
+            print(f"Saved commitment #{number}. {describe(start, *schedule)}")
         else:
             db.rollback()
             print(json.dumps({"goal": goal, "reason": reason, "action": action,
@@ -304,6 +319,9 @@ def conversation_plan(db, confirmed):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    quote = commands.add_parser("quote", help="Show one local quote or prompt")
+    quote.add_argument("style", nargs="?", default="proverb",
+                       choices=("proverb", "reflection", "action", "humour", "calendar"))
     commands.add_parser("welcome", help="Show this planning year and opening question")
     timing = commands.add_parser("schedule", help="Change reminders without losing history")
     timing.add_argument("id", type=int)
@@ -349,7 +367,11 @@ def main():
         return
     with closing(connect(folder)) as db, db:
         today = datetime.now().date().isoformat()
-        if args.command == "schedule":
+        if args.command == "quote":
+            db.execute("BEGIN IMMEDIATE")
+            print(pick_message(db, date.fromisoformat(today), [args.style])
+                  or "No fresh line in that category today.")
+        elif args.command == "schedule":
             db.execute("BEGIN IMMEDIATE")
             row = db.execute("SELECT annual,begins,weekdays FROM plans LEFT JOIN schedules ON plan=id WHERE id=?",
                              (args.id,)).fetchone()
@@ -407,16 +429,21 @@ def main():
             """, (today,)).fetchall()
             print(f"{today} · {len(rows)} commitments")
             for key, start, title, state, begins, weekdays, annual in rows:
+                if begins and begins > today:
+                    state = "upcoming"
                 print(f"[{key}] {describe(start, begins, weekdays, annual)}  {title}  ({state})")
         elif args.command in outcomes:
-            row = db.execute("""SELECT created, title, goal, reason, fallback FROM plans p LEFT JOIN resolutions r
-                                ON p.id=r.plan WHERE p.id=?""", (args.id,)).fetchone()
+            row = db.execute("""SELECT COALESCE(s.begins,r.created), title, goal, reason, fallback
+                                FROM plans p LEFT JOIN resolutions r ON p.id=r.plan
+                                LEFT JOIN schedules s ON p.id=s.plan WHERE p.id=?""", (args.id,)).fetchone()
             if not row:
                 parser.error("Unknown commitment")
             if args.command in ("done", "partial") and not allowed(*(field or "" for field in row[1:])):
                 parser.error("This plan needs a safety review.")
             day = args.date.isoformat()
-            if day > today or (row[0] and day < row[0]):
+            if row[0] and day < row[0]:
+                parser.error(f"Tracking starts on {row[0]}. No entry saved.")
+            if day > today:
                 parser.error("Choose a date within the active plan, up to today.")
             state = outcomes[args.command]
             db.execute("INSERT OR REPLACE INTO days VALUES (?, ?, ?)", (args.id, day, state))

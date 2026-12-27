@@ -49,13 +49,15 @@ Separate the time of the activity from when a prompt would help. “I'll find my
 
 ## Commands
 
+On an explicit request for a quote, run `unskip quote` and show its line with attribution. For an original prompt use `unskip quote reflection`, `action`, `humour` or `calendar` as requested. Do not add these to unrelated conversations.
+
 Use the installed command specified below or `python unskip.py` from the checkout. For a new plan pass JSON on stdin with a quoted heredoc using a unique delimiter. Encode the user's text as JSON. Never interpolate it into a shell command. Run `unskip plan --confirm` for an approved plan. Use `unskip plan` without the flag only for a useful dry run. Never rerun previews to chase suggestions.
 
 ```json
 {"goal":"<original aspiration>","action":"<agreed next action>"}
 ```
 
-Only goal and action are required. Optional string fields: reason, fallback, start (local HH:MM, blank for tracking), begins (YYYY-MM-DD), weekdays (daily or mon,wed,fri), annual (completed days per calendar year). Only set a January start for an explicitly future annual plan. Do not assign a start date from the welcome year alone. Use the same year the user chose. A single weekday gives a weekly reminder. A future start with no time stays silent.
+Only goal and action are required. Optional string fields: reason, fallback, start (local HH:MM, blank for tracking), begins (YYYY-MM-DD), weekdays (daily or mon,wed,fri), annual (completed days per calendar year). For a New Year's list or annual target, use January 1 of the chosen year, even on January 5. In December, if the start is unclear, fold one choice for the entire list into confirmation: “Start January 1 or today?” Preserve explicit exceptions like April or today. Pass the agreed begins date for each plan. Ordinary nonannual goals start today by default. Never infer missed days. Future plans are upcoming, with no progress score or logging yet. A quiet plan gets no alerts, including quotes. For a requested review use the recorded totals and offer at most one relevant reflection. A single weekday gives a weekly reminder. A future start with no time stays silent.
 
 For a requested change use `unskip schedule ID --at 18:00 --days mon,tue,thu,sat --from YYYY-MM-DD --annual 200` or `unskip schedule ID --quiet`. Use real validated values. Omitted days keep the existing cadence. Preserve the existing cadence and start date when changing only the clock. Never change a schedule without authorization.
 

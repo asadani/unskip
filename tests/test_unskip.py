@@ -58,10 +58,37 @@ class ReminderTests(unittest.TestCase):
             capture_output=True, check=True, timeout=5
         ).stdout
 
+    def test_future_plan_blocks_early_outcomes(self):
+        self.cli("plan", "--confirm", answers='{"goal":"Learn","action":"Read one page","begins":"2999-01-01"}')
+        self.assertIn("upcoming", self.cli("status"))
+        for command in ("done", "partial", "skip", "undo"):
+            with self.assertRaises(subprocess.CalledProcessError) as error:
+                self.cli(command, "2")
+            self.assertIn("Tracking starts on 2999-01-01", error.exception.stderr)
+        self.assertNotIn("completed", self.cli("review", "2"))
+
+    def test_backfill_and_clock_change_preserve_tracking_start(self):
+        yesterday = (datetime.now().date() - timedelta(days=1)).isoformat()
+        self.cli("plan", "--confirm", answers='{"goal":"Learn","action":"Read one page","begins":"'
+                 + yesterday + '","annual":"52"}')
+        self.cli("schedule", "2", "--at", "00:00")
+        self.assertIn(yesterday, self.cli("status"))
+        self.cli("done", "2", "--date", yesterday)
+        self.assertIn("1 completed", self.cli("review", "2"))
+        self.assertEqual(self.cli("hook", answers='{"hook_event_name":"Stop","agent_id":"child"}'), "")
+        self.cli("schedule", "2", "--quiet")
+        self.assertIn(yesterday, self.cli("status"))
+
+    def test_quotes_without_plans(self):
+        first = self.cli("quote")
+        self.assertIn("English proverb (Preston #", first)
+        self.assertNotEqual(first, self.cli("quote"))
+        self.assertNotIn("Preston", self.cli("quote", "humour"))
+
     def test_saved_list_and_confirmation(self):
-        self.cli("init", answers="Read books\nWalk\n\n1\n\nRead daily\nOne page\n18:00\nn\n")
+        self.cli("init", answers="Read books\nWalk\n\n1\n\nRead daily\nOne page\n18:00 from today\nn\n")
         self.assertNotIn("Read daily", self.cli("status"))
-        output = self.cli("init", answers="\n1\nRelax\nRead daily\nOne page\n18:00\ny\n")
+        output = self.cli("init", answers="\n1\nRelax\nRead daily\nOne page\n18:00 from today\ny\n")
         self.assertIn("already have", output)
         self.assertIn("Read daily", self.cli("status"))
         self.assertIn("Walk", self.cli("init", answers="\n\n"))

@@ -101,14 +101,15 @@ class InstallationTests(unittest.TestCase):
                       (self.skill / "agents/openai.yaml").read_text())
         claude, codex = self.hook(self.claude), self.hook(self.codex)
         cli = claude[:-1]
+        self.assertIn("Preston #", self.run_command(*cli, "quote").stdout)
         self.assertIn("Read 10 pages", self.run_command(*cli, "plan", data=self.plan).stdout)
         self.assertIn("0 commitments", self.run_command(*cli, "status").stdout)
         self.run_command(*cli, "plan", "--confirm", data=self.plan)
-        self.assertIn("Already active", self.run_command(*cli, "plan", "--confirm", data=self.plan).stdout)
+        self.assertIn("Already saved", self.run_command(*cli, "plan", "--confirm", data=self.plan).stdout)
         self.assertEqual(self.run_command(*claude, data=self.event).stdout, "")
         # Advance past the first eligible day without waiting for midnight.
         with closing(sqlite3.connect(Path(self.env["UNSKIP_HOME"]) / "plans.sqlite")) as db, db:
-            db.execute("UPDATE schedules SET begins='2020-01-01'")
+            db.execute("DELETE FROM deferred_alerts")
         self.assertEqual(self.run_command(*claude, data=dict(self.event, agent_id="child")).stdout, "")
         result = self.run_command(*claude, data=self.event)
         self.assertEqual(json.loads(result.stdout), {"systemMessage": "Unskip [1] Read 10 pages · Smaller option: One page"})

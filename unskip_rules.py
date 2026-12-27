@@ -4,7 +4,7 @@ import re
 
 from unskip_safety import allowed, screen
 from unskip_schedule import normalize, store_schedule
-from unskip_messages import MESSAGES, REVIEW
+from unskip_messages import MESSAGES, REVIEW, calendar_lines
 
 
 def check_text(value, optional=False):
@@ -142,25 +142,54 @@ def save_plan(db, key, reason, action, fallback, start, begins, weekdays, annual
     return plan
 
 
-def reminder(db, plan, action, today):
-    row = db.execute("SELECT fallback,created FROM resolutions WHERE plan=?", (plan,)).fetchone()
-    if not row:
-        return action
-    fallback, created = row
-    yesterday = (today - timedelta(days=1)).isoformat()
-    outcome = db.execute("SELECT state FROM days WHERE plan=? AND day=?", (plan, yesterday)).fetchone()
-    if created == today.isoformat():
-        return f"{action} · Smaller option: {fallback}"
-    if not outcome or outcome[0] not in MESSAGES:
-        return action
-    state = outcome[0]
+def pick_message(db, today, groups):
+    """Pick the least recently displayed eligible line across the given groups."""
     cutoff = (today - timedelta(days=30)).isoformat()
     used = dict(db.execute("SELECT message, last_used FROM message_history"))
-    eligible = [line for line in MESSAGES[state] if used.get(line, "") <= cutoff]
-    if not eligible:
+    lines = (line for group in groups for line in
+             (calendar_lines(today) if group == "calendar" else MESSAGES[group]))
+    message = min((line for line in lines if used.get(line, "") <= cutoff),
+                  key=lambda line: used.get(line, ""), default=None)
+    if message:
+        db.execute("INSERT OR REPLACE INTO message_history VALUES (?, ?)", (message, today.isoformat()))
+    return message
+
+
+def reminder(db, plan, action, today):
+    row = db.execute("""SELECT fallback, COALESCE(s.begins, r.created)
+                        FROM resolutions r LEFT JOIN schedules s ON r.plan=s.plan
+                        WHERE r.plan=?""", (plan,)).fetchone()
+    if not row:
         return action
-    message = min(eligible, key=lambda line: used.get(line, ""))
-    db.execute("INSERT OR REPLACE INTO message_history VALUES (?,?)", (message, today.isoformat()))
-    if state == "skipped":
-        return f"{action} · {message} Smaller option: {fallback}"
-    return f"{action} · {message}"
+    fallback, begins = row
+    if begins == today.isoformat():
+        return f"{action} · Smaller option: {fallback}"
+    recent = db.execute("""SELECT day,state FROM days WHERE plan=? AND day>=? AND day<?
+                           AND state IN ('done','partial','skipped') ORDER BY day DESC LIMIT 3""",
+                        (plan, begins, today.isoformat())).fetchall()
+    age = (today - date.fromisoformat(recent[0][0])).days if recent else None
+    yesterday = recent[0][1] if age == 1 else None
+    if yesterday in ("partial", "skipped"):
+        groups = [yesterday]
+    elif age and age >= 14 and age % 7 == 0:
+        groups = ["returning", "reflection"]
+    elif yesterday == "done" and len(recent) == 3 and all(state == "done" for _, state in recent):
+        groups = ["momentum", "done"]
+    elif yesterday:
+        groups = ["done"]
+    else:
+        # No log is not a miss. Use general copy, including for weekly reminders.
+        general = ["proverb", "reflection", "action", "humour"]
+        slot = (today.toordinal() + plan) % len(general)
+        groups = general[slot:] + general[:slot]
+    # Give seasonal copy a turn without displacing recovery messages.
+    if yesterday == "done" and today.day % 5 == 0:
+        groups.insert(0, "proverb")
+    if (not yesterday and calendar_lines(today)
+            and (today.day <= 3 or today.weekday() == 0 or today.day % 4 == 1)):
+        groups.insert(0, "calendar")
+    message = pick_message(db, today, groups)
+    text = f"{action} · {message}" if message else action
+    if yesterday == "skipped":
+        text += f" Smaller option: {fallback}"
+    return text

@@ -1,5 +1,5 @@
 """Local calendar rules. An empty time means tracking without reminders."""
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 
 
 WEEK = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
@@ -27,8 +27,8 @@ def normalize(start, begins="", weekdays="daily", annual="", *, now=None):
         first = date.fromisoformat(begins) if begins else now.date()
     except ValueError:
         raise ValueError("Use YYYY-MM-DD for the first day.") from None
-    if start and first <= now.date() and start <= now.strftime("%H:%M"):
-        first = now.date() + timedelta(days=1)
+    if annual and not begins:
+        first = date(planning_year(now), 1, 1)
     weekdays = weekdays.lower().replace(" ", "") or "daily"
     if weekdays != "daily":
         selected = set(weekdays.split(","))
@@ -51,6 +51,11 @@ def describe(start, begins, weekdays, annual):
 
 def store_schedule(db, key, schedule):
     db.execute("INSERT OR REPLACE INTO schedules VALUES (?,?,?,?)", (key, *schedule))
+    now = datetime.now()
+    clock = db.execute("SELECT start FROM plans WHERE id=?", (key,)).fetchone()[0]
+    db.execute("DELETE FROM deferred_alerts WHERE plan=?", (key,))
+    if clock and clock <= now.strftime("%H:%M"):
+        db.execute("INSERT INTO deferred_alerts VALUES (?,?)", (key, now.date().isoformat()))
 
 
 def banner(year):

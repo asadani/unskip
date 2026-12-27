@@ -23,7 +23,31 @@ class ScheduleTests(unittest.TestCase):
         self.assertEqual(planning_year(date(2027, 1, 1)), 2027)
         self.assertEqual(planning_year(date(2027, 7, 1)), 2027)
         first, _, _ = normalize("14:00", now=datetime(2026, 12, 31, 18))
-        self.assertEqual(first, "2027-01-01")
+        self.assertEqual(first, "2026-12-31")  # The clock only affects delivery.
+        for now in (datetime(2026, 12, 27), datetime(2027, 1, 5, 18)):
+            self.assertEqual(normalize("14:00", annual="104", now=now)[0], "2027-01-01")
+            self.assertEqual(normalize("", "2027-04-01", annual="9", now=now)[0], "2027-04-01")
+            self.assertEqual(normalize("", now.date().isoformat(), annual="52", now=now)[0],
+                             now.date().isoformat())
+
+    def test_upcoming_and_delayed_start_exclude_early_logs(self):
+        save_goals(self.db, ["Practice"])
+        activate(self.db, 1, "", "Practice a talk", "One line", "", "2099-04-01", annual="9")
+        with self.db:
+            self.db.executemany("INSERT INTO days VALUES (1,?, 'done')", [
+                ("2099-03-31",), ("2099-04-01",)])
+        output = StringIO()
+        with redirect_stdout(output):
+            unskip.review(self.db, date(2099, 3, 31))
+        self.assertIn("Upcoming", output.getvalue())
+        self.assertNotIn("completed", output.getvalue())
+        output = StringIO()
+        with redirect_stdout(output):
+            unskip.review(self.db, date(2099, 4, 2))
+        self.assertIn("1/9 completed days", output.getvalue())
+        self.assertIn("From 2099-04-01: 1 completed", output.getvalue())
+        self.assertIsNone(unskip.claim(self.db, datetime(2099, 4, 3)))
+        self.assertIsNone(self.db.execute("SELECT * FROM message_history").fetchone())
 
     def test_weekly_book_start(self):
         save_goals(self.db, ["Write a book"])
@@ -39,6 +63,7 @@ class ScheduleTests(unittest.TestCase):
         result = render(self.db, {"stage":"activate", "key":"1", "action":"Visit gym",
                                   "annual":"200", "begins":"2099-01-01"})
         self.assertIn("Saved without reminders", result)
+        self.assertIn("upcoming", result)
         self.assertIsNone(unskip.claim(self.db, datetime(2099, 7, 6, 21)))
         with self.db:
             self.db.executemany("INSERT INTO days VALUES (1,?,?)",

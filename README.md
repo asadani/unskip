@@ -70,9 +70,9 @@ python unskip.py schedule 3 --at 21:00 --days sun --from 2027-07-01
 python unskip.py review 2
 ```
 
-Reminder days control notices only. You can log a visit on any day. Annual targets count distinct days marked done in the calendar year. A rest day needs no entry. Schedule changes preserve history. Omitted weekdays keep the existing cadence. Use `--days daily` to return to every day.
+Reminder days control notices only. You can log a visit on any day from the agreed start through today. Annual targets count distinct days marked done in the calendar year. A rest day needs no entry. Schedule changes preserve history. Omitted weekdays keep the existing cadence. Use `--days daily` to return to every day.
 
-For year planning, December defaults to the coming year. Explicit years take precedence. The terminal shows a colour year banner on compatible displays. Set `NO_COLOR=1` for plain text. Dictation uses your device's voice input.
+For annual targets, December defaults to January 1 of the coming year. Otherwise January 1 of the current year applies. You can start today or choose a different date. A January 5 signup can record actual January 1–4 progress. Blank days stay unknown. Future commitments are upcoming and have no score until they start. Changing the reminder clock leaves the tracking date intact. The terminal shows a colour year banner on compatible displays. Set `NO_COLOR=1` for plain text. Dictation uses your device's voice input.
 
 ## Vague and mixed wish lists
 
@@ -100,7 +100,23 @@ Use `python unskip.py init` in the terminal to paste a list, choose a goal, a fl
 
 For plans with explicit quantities, setup compares daily pace against targets such as “Read 200 pages in 2 weeks”. It checks fallback duration and flags sessions that run past midnight. Local pace checks use matching quantity labels and explicit day or week intervals.
 
-The viewer adds a smaller option on the activation day. It selects from 90 short messages using yesterday's logged outcome, including a fallback after a skip. Each message has a 30-day cooldown across all plans. A missing log or exhausted pool produces a plain reminder. Quick reminders created with `add` stay plain.
+## Quotes and contextual messages
+
+Ask the skill for a quote, or run one of these commands locally, even without a plan.
+
+```sh
+python unskip.py quote
+python unskip.py quote reflection
+python unskip.py quote action
+python unskip.py quote humour
+python unskip.py quote calendar
+```
+
+The 500 local messages include 75 English proverbs verified against [Thomas Preston’s numbered collection](https://www.gutenberg.org/ebooks/39281), 100 reflections, 75 prompts to begin, 75 recovery messages, 75 about momentum, 50 humorous lines and 50 calendar prompts. Preston compiled the sayings. The numbers in the attribution identify entries. The separate spinner lists and ten review questions are outside this count.
+
+Scheduled resolution reminders show the smaller option on the start date. Later reminders use recent outcomes, gaps in logging and the local calendar. A skip brings back the smaller option. Missing logs never count as skips. Calendar prompts cover January, midyear, December, month openings and Mondays. On other days the calendar command may have no matching line.
+
+Each line has a shared 30-day cooldown across plans and on-demand requests. Tracking-only plans stay silent. Quick reminders created with `add` stay plain. No network connection or model call is needed to select a message.
 
 Use the plan ID from `status` to update a day. The most recent entry replaces the previous outcome. Undo clears the recorded outcome and suppresses repeat reminders for that day.
 

@@ -48,9 +48,10 @@ class SetupTests(unittest.TestCase):
         plan = activate(self.db, 1, "", "Read 10 pages", "One page", "18:00")
         start = datetime.combine(date.today(), datetime.min.time()).replace(hour=18)
         with self.db:
+            self.db.execute("DELETE FROM deferred_alerts")
             self.db.execute("UPDATE schedules SET begins=?", (start.date().isoformat(),))
         self.assertIn("One page", unskip.claim(self.db, start)[1])
-        self.assertEqual(unskip.claim(self.db, start + timedelta(days=1))[1], "Read 10 pages")
+        self.assertTrue(unskip.claim(self.db, start + timedelta(days=1))[1].startswith("Read 10 pages · "))
         for offset, state in enumerate(["partial", "skipped", "done", "done"], 1):
             day = start + timedelta(days=offset)
             with self.db:
@@ -67,21 +68,42 @@ class SetupTests(unittest.TestCase):
 
     def test_catalog_cooldown_across_plans(self):
         lines = [line for group in MESSAGES.values() for line in group]
-        self.assertEqual(len(set(lines + list(REVIEW.values()))), 100)
-        save_goals(self.db, ["Read"])
-        plan = activate(self.db, 1, "", "Read 10 pages", "One page", "18:00")
-        tomorrow = date.today() + timedelta(days=1)
+        self.assertEqual(len(lines), 500)
+        self.assertEqual(len(set(lines + list(REVIEW.values()))), 510)
+        from unskip_rules import pick_message
+        today = date(2027, 1, 5)
         with self.db:
             self.db.executemany("INSERT INTO message_history VALUES (?, ?)",
-                                [(line, date.today().isoformat()) for line in MESSAGES["done"]])
-            self.db.execute("INSERT INTO days VALUES (?, ?, 'done')", (plan, date.today().isoformat()))
-        self.assertEqual(unskip.claim(self.db, datetime.combine(tomorrow, datetime.max.time()))[1],
-                         "Read 10 pages")
-        later = date.today() + timedelta(days=30)
+                                [(line, today.isoformat()) for line in MESSAGES["done"]])
+            self.assertIsNone(pick_message(self.db, today + timedelta(days=29), ["done"]))
+            self.assertEqual(pick_message(self.db, today + timedelta(days=30), ["done"]),
+                             MESSAGES["done"][0])
+
+    def test_rotation_for_calendar_gap_and_repeated_progress(self):
+        from unskip_rules import reminder
+        from unskip_messages import calendar_lines
+        save_goals(self.db, ["Read"])
+        plan = activate(self.db, 1, "", "Read 10 pages", "One page", "", "2027-01-01")
         with self.db:
-            self.db.execute("INSERT INTO days VALUES (?, ?, 'done')",
-                            (plan, (later - timedelta(days=1)).isoformat()))
-        self.assertIn(MESSAGES["done"][0], unskip.claim(self.db, datetime.combine(later, datetime.max.time()))[1])
+            self.assertIn("January", reminder(self.db, plan, "Read", date(2027, 1, 2)))
+            for month, text in [(7, "first half"), (12, "next year")]:
+                self.assertIn(text, calendar_lines(date(2027, month, 1))[0])
+            self.db.executemany("INSERT INTO days VALUES (1, ?, 'done')",
+                                [(f"2027-03-0{i}",) for i in (1, 2, 3)])
+            self.assertIn(MESSAGES["momentum"][0], reminder(self.db, plan, "Read", date(2027, 3, 4)))
+            self.assertIn(MESSAGES["returning"][0], reminder(self.db, plan, "Read", date(2027, 3, 17)))
+            self.assertEqual(self.db.execute("SELECT count(*) FROM days").fetchone()[0], 3)
+
+    def test_proverb_delivery_and_shared_cooldown(self):
+        from unskip_rules import reminder
+        save_goals(self.db, ["Read", "Draw"])
+        for key in (1, 2):
+            activate(self.db, key, "", "Practise", "One minute", "", "2027-01-01")
+        with self.db:
+            self.db.executemany("INSERT INTO days VALUES (?, '2027-03-04', 'done')", [(1,), (2,)])
+            for key in (1, 2):
+                text = reminder(self.db, key, "Practise", date(2027, 3, 5))
+                self.assertIn(MESSAGES["proverb"][key-1], text)
 
     def test_time_budget_and_pace(self):
         save_goals(self.db, ["Read 200 pages in 2 weeks"])

@@ -96,6 +96,8 @@ def render(db, fields):
         raise ValueError("This plan is already active or unavailable.")
     names = ["reason", "action", "fallback", "start", "begins", "weekdays", "annual"]
     values = [fields.get(name, "").strip() for name in names]
+    if stage == "list" and date.today().month in (1, 12) and not values[4]:
+        values[4] = f"{planning_year(date.today())}-01-01"
     values[2] = values[2] or "Resume when it fits."
     values[5] = values[5] or "daily"
     reason, action, fallback, start, begins, weekdays, annual = map(escape, values)
@@ -114,18 +116,20 @@ def render(db, fields):
         <label>Action<input required name="action" value="{action}" placeholder="Read 10 pages" maxlength="500"></label>
         <label>Smaller step (optional)<input name="fallback" value="{fallback}" placeholder="Read one page" maxlength="500"></label>
         <label>Reminder time (leave blank to track quietly)<input type="time" name="start" value="{start}"></label>
-        <details><summary>Start later, choose days or set an annual target</summary>
-        <label>Start date<input type="date" name="begins" value="{begins}"></label>
+        <label>Start tracking (blank for January 1 of the planning year with an annual target, otherwise today)<input type="date" name="begins" value="{begins}"></label>
+        <details><summary>Choose days or set an annual target</summary>
         <label>Reminder days (daily or mon,wed,fri)<input name="weekdays" value="{weekdays}"></label>
         <label>Completed days per year<input type="number" min="1" max="366" name="annual" value="{annual}"></label>
         </details>
         <footer><a href="/">Add more goals</a><button name="stage" value="review">Review plan →</button></footer></form>""")
-    schedule = escape(describe(start, *normalize(*values[3:])))
+    timing = normalize(*values[3:])
+    schedule = escape(describe(start, *timing))
     if stage == "activate":
         plan = activate(db, key, *values)
-        return page(4, f"""<small>Plan #{plan} · Saved locally</small><h1>Your plan is active.</h1>
+        heading = "Your plan is upcoming." if timing[0] > date.today().isoformat() else "Your plan is active."
+        return page(4, f"""<small>Plan #{plan} · Saved locally</small><h1>{heading}</h1>
         <article>{schedule}</article>
-        {'<p>Reminders appear at an eligible coding break or in the standalone viewer.</p>' if start else '<p>Saved without reminders. Log progress whenever you like.</p>'}
+        {'<p>Reminders appear at an eligible coding break or in the standalone viewer.</p>' if start else '<p>Saved without reminders. Log progress from the start date.</p>'}
         <p>Log a completion with <code>python unskip.py done {plan}</code>.</p>
         <p>You can close this tab and stop the setup server with Ctrl+C.</p>
         <a href="/">Choose another resolution</a>""")
