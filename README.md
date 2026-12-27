@@ -12,6 +12,10 @@ For macOS with Python 3.11 or later, run one command from the repository root. C
 python install.py both
 ```
 
+The installer checks for `claude`, `codex`, and `agy` on your shell's `PATH`. It leaves missing clients untouched. If none are available, it exits successfully without writing files. You can still use `python unskip.py init` or `python unskip.py web`.
+
+To configure a client before installing its CLI or when it lives outside `PATH`, run `python install.py claude --mode immersive --force`. This bypasses only detection. A configuration error leaves other clients free to install and produces exit code 1 after the summary. Uninstall works even after removing a CLI.
+
 Restart the client. For Claude and Codex, open `/hooks`, review the Unskip Stop command and approve it in clients that require trust. Codex skips untrusted hooks. The installer uses the Python interpreter that ran setup, so keep that interpreter available. It copies the skill and runtime into the user skills directory. Rerun the same command after updating the checkout.
 
 | Client | Invoke | User files with default settings |

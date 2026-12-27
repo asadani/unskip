@@ -125,7 +125,7 @@ def configure(client, remove=False, mode=None):
         raise ValueError(f"Existing skill is unmanaged. Review {target} first.")
     if remove and not target.exists():
         print(f"{client}: already removed.")
-        return
+        return False
     original, settings = read_settings(path)
     if marker.exists():
         previous = json.loads(marker.read_text())
@@ -196,18 +196,43 @@ def configure(client, remove=False, mode=None):
             for key in ("spinnerVerbs", "spinnerTipsOverride"):
                 if key not in record["display"]:
                     print(f"Kept your existing {key}.")
+    return True
 
 
-if __name__ == "__main__":
+def main():
+    executables = {"claude": "claude", "codex": "codex", "antigravity": "agy"}
+    bundles = {"both": ("claude", "codex"), "all": tuple(executables)}
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("client", choices=["claude", "codex", "antigravity", "both", "all"])
+    parser.add_argument("client", choices=[*executables, *bundles])
+    parser.add_argument("--force", action="store_true", help="Also configure clients missing from PATH")
     options = parser.add_mutually_exclusive_group()
     options.add_argument("--mode", choices=MODES, help="Set display mode, preserving it on future upgrades")
     options.add_argument("--uninstall", action="store_true")
     args = parser.parse_args()
-    bundles = {"both": ("claude", "codex"), "all": ("claude", "codex", "antigravity")}
+    if args.force and args.uninstall:
+        parser.error("--force only applies to installation")
+    succeeded = skipped = failed = 0
     for client in bundles.get(args.client, (args.client,)):
         try:
-            configure(client, args.uninstall, args.mode)
+            binary = executables[client]
+            if not args.uninstall and not args.force and not shutil.which(binary):
+                print(f"{client}: skipped ({binary} missing from PATH).")
+                skipped += 1
+                continue
+            if configure(client, args.uninstall, args.mode):
+                succeeded += 1
+            else:
+                skipped += 1
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
-            parser.error(f"{client}: {error}")
+            print(f"{client}: failed ({error})", file=sys.stderr)
+            failed += 1
+    action = "removed" if args.uninstall else "installed"
+    print(f"{succeeded} {action}, {skipped} skipped, {failed} failed.")
+    if not args.uninstall and not succeeded and not failed:
+        print("Use python unskip.py init or python unskip.py web for standalone setup.")
+        print("To preconfigure missing clients, repeat the install command with --force.")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -19,7 +19,12 @@ class InstallationTests(unittest.TestCase):
         folder = TemporaryDirectory(prefix="unskip test ")
         self.addCleanup(folder.cleanup)
         home = Path(folder.name)
-        self.env = dict(os.environ, HOME=str(home), CODEX_HOME=str(home / ".codex"),
+        binaries = TemporaryDirectory()
+        self.addCleanup(binaries.cleanup)
+        self.bin = Path(binaries.name)
+        for name in ("claude", "codex", "agy"):
+            (self.bin / name).symlink_to(sys.executable)
+        self.env = dict(os.environ, HOME=str(home), PATH=str(self.bin), CODEX_HOME=str(home / ".codex"),
                         CLAUDE_CONFIG_DIR=str(home / ".claude"), UNSKIP_HOME=str(home / "data"))
         self.claude = home / ".claude/settings.json"
         self.codex = home / ".codex/hooks.json"
@@ -38,6 +43,48 @@ class InstallationTests(unittest.TestCase):
     def hook(self, config):
         command = json.loads(config.read_text())["hooks"]["Stop"][-1]["hooks"][0]["command"]
         return shlex.split(command)
+
+    def test_no_agents_and_explicit_preconfiguration(self):
+        self.env["PATH"] = str(self.bin / "empty")
+        result = self.install("all", "--mode", "immersive")
+        self.assertIn("0 installed, 3 skipped, 0 failed", result.stdout)
+        self.assertIn("python unskip.py init", result.stdout)
+        self.assertEqual(list(Path(self.env["HOME"]).iterdir()), [])
+        self.install("codex", "--force", "--mode", "immersive")
+        self.assertTrue(self.skill.is_dir())
+        self.assertIn("immersive", self.hook(self.codex))
+        self.assertIn("1 removed, 2 skipped", self.install("all", "--uninstall").stdout)
+        self.assertFalse(self.skill.exists())
+        self.assertIn("0 removed, 3 skipped", self.install("all", "--uninstall").stdout)
+
+    def test_only_antigravity_available(self):
+        for name in ("claude", "codex"):
+            (self.bin / name).unlink()
+        for _ in range(2):
+            result = self.install("all", "--mode", "immersive")
+            self.assertIn("1 installed, 2 skipped, 0 failed", result.stdout)
+            self.assertEqual(os.listdir(self.env["HOME"]), [".gemini"])
+            self.assertTrue((Path(self.env["HOME"]) / ".gemini/config/skills/unskip/SKILL.md").is_file())
+
+    def test_bundle_continues_after_invalid_settings(self):
+        self.codex.parent.mkdir()
+        self.codex.write_text("{broken")
+        result = self.install("all", "--force", check=False)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("codex: failed", result.stderr)
+        self.assertIn("2 installed, 0 skipped, 1 failed", result.stdout)
+        self.assertEqual(self.codex.read_text(), "{broken")
+        self.assertFalse(self.skill.exists())
+        self.assertTrue(self.claude.is_file())
+        self.assertTrue((Path(self.env["HOME"]) / ".gemini/antigravity-cli/settings.json").is_file())
+
+    def test_blocked_config_directory_does_not_stop_bundle(self):
+        self.claude.parent.write_text("keep")
+        result = self.install("both", check=False)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("claude: failed", result.stderr)
+        self.assertEqual(self.claude.parent.read_text(), "keep")
+        self.assertTrue(self.skill.is_dir())
 
     def test_round_trip_and_repeat(self):
         original = {"theme": "light", "hooks": {"Stop": [{"hooks": []}]}}
