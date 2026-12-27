@@ -10,6 +10,7 @@ from pathlib import Path
 import sqlite3
 import time
 
+from unskip_safety import allowed, screen
 from unskip_schedule import SCHEMA, WEEK, banner, describe, normalize, planning_year, store_schedule
 from unskip_rules import (
     activate, assess, check_text, reminder, review_question, save_goals, save_plan, validate_action,
@@ -60,19 +61,23 @@ def claim(db, now, signal_stamp=None):
             """, (signal_stamp,))
             if not result.rowcount:
                 return None
-        row = db.execute("""
-            SELECT id, title FROM plans LEFT JOIN schedules s ON s.plan=plans.id
+        rows = db.execute("""
+            SELECT plans.id, title, r.goal, r.reason, r.fallback FROM plans
+            LEFT JOIN schedules s ON s.plan=plans.id
+            LEFT JOIN resolutions r ON r.plan=plans.id
             WHERE start != '' AND start <= ?
             AND (s.begins IS NULL OR s.begins <= ?)
             AND (s.weekdays IS NULL OR s.weekdays='daily' OR instr(s.weekdays, ?) > 0)
             AND NOT EXISTS (
                 SELECT 1 FROM days WHERE plan = plans.id AND day = ?
             )
-            ORDER BY start, id LIMIT 1
-        """, (now.strftime("%H:%M"), day, WEEK[now.weekday()], day)).fetchone()
-        if row:
-            db.execute("INSERT INTO days VALUES (?, ?, 'shown')", (row[0], day))
-            return row[0], reminder(db, row[0], row[1], now.date())
+            ORDER BY start, plans.id
+        """, (now.strftime("%H:%M"), day, WEEK[now.weekday()], day))
+        for key, title, goal, reason, fallback in rows:
+            if not allowed(title, goal or "", reason or "", fallback or ""):
+                continue
+            db.execute("INSERT INTO days VALUES (?, ?, 'shown')", (key, day))
+            return key, reminder(db, key, title, now.date())
 
 
 def watch(db, folder, scheduled):
@@ -110,7 +115,8 @@ def onboard(db):
     goals = []
     while goal := ask("> ", optional=True):
         goals.append(goal)
-    save_goals(db, goals)
+    if save_goals(db, goals):
+        print("Some entries need a safe, clearer description and were left out.")
     pending = dict(db.execute("SELECT id, goal FROM resolutions WHERE plan IS NULL ORDER BY id"))
     if not pending:
         print("No pending resolutions.")
@@ -153,7 +159,7 @@ def review(db, today, plan_id=None):
     print(f"Week ending {today} · recorded activity")
     since = (today - timedelta(days=6)).isoformat()
     rows = db.execute("""
-        SELECT p.id, p.title, r.goal, r.fallback, r.created,
+        SELECT p.id, p.title, r.goal, r.fallback, r.created, r.reason,
                COUNT(CASE WHEN d.state='done' THEN 1 END),
                COUNT(CASE WHEN d.state='partial' THEN 1 END),
                COUNT(CASE WHEN d.state='skipped' THEN 1 END)
@@ -165,7 +171,10 @@ def review(db, today, plan_id=None):
     if not rows:
         print("No matching plans.")
         return
-    for key, title, goal, fallback, created, full, partial, skipped in rows:
+    for key, title, goal, fallback, created, reason, full, partial, skipped in rows:
+        if not allowed(title, goal or "", reason or "", fallback or ""):
+            print(f"[{key}] Plan needs safety review. Reminders suppressed.")
+            continue
         print(f"[{key}] {goal or title}")
         schedule = db.execute("""SELECT start, begins, weekdays, annual FROM plans
                                 LEFT JOIN schedules ON plan=id WHERE id=?""", (key,)).fetchone()
@@ -218,6 +227,7 @@ def conversation_plan(db, confirmed):
         plan.get(name, "").strip() for name in fields
     )
     check_text(goal)
+    screen(goal, reason, action, fallback)
     fallback = fallback or "Resume when it fits."
     schedule = normalize(start, begins, weekdays, annual)
     data = (reason, action, fallback, start, begins, weekdays, annual)
@@ -294,6 +304,12 @@ def main():
             annual = args.annual if args.annual is not None else str(row[0] or "")
             start = args.at or ""
             try:
+                if start:
+                    fields = db.execute("""
+                        SELECT p.title, r.goal, r.reason, r.fallback FROM plans p
+                        LEFT JOIN resolutions r ON p.id=r.plan WHERE p.id=?
+                    """, (args.id,)).fetchone()
+                    screen(*(field or "" for field in fields))
                 schedule = normalize(start, args.begins or row[1] or "", args.days or row[2] or "daily", annual)
             except ValueError as error:
                 parser.error(str(error))
@@ -339,10 +355,12 @@ def main():
             for key, start, title, state, begins, weekdays, annual in rows:
                 print(f"[{key}] {describe(start, begins, weekdays, annual)}  {title}  ({state})")
         elif args.command in outcomes:
-            row = db.execute("""SELECT created FROM plans p LEFT JOIN resolutions r
+            row = db.execute("""SELECT created, title, goal, reason, fallback FROM plans p LEFT JOIN resolutions r
                                 ON p.id=r.plan WHERE p.id=?""", (args.id,)).fetchone()
             if not row:
                 parser.error("Unknown commitment")
+            if args.command in ("done", "partial") and not allowed(*(field or "" for field in row[1:])):
+                parser.error("This plan needs a safety review.")
             day = args.date.isoformat()
             if day > today or (row[0] and day < row[0]):
                 parser.error("Choose a date within the active plan, up to today.")

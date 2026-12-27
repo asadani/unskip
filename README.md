@@ -2,6 +2,8 @@
 
 A local reminder for the promises you make to yourself. Tell your coding agent what you want to do, choose a smaller step for difficult days, and see a reminder when a turn finishes.
 
+Unskip works without Obsidian, a vault, a memory plugin or an account. Standalone setup uses Python 3.11+ and its standard library. Plans and logs go to `~/.unskip/plans.sqlite` by default. Use `UNSKIP_HOME` to choose another local folder. An agent's own conversation history, memory settings and external hooks are controlled by that agent. Use standalone setup to keep the plan out of an agent conversation.
+
 ## Install from this checkout
 
 For macOS with Python 3.11 or later, run one command from the repository root. Choose `claude`, `codex` or `both`.
@@ -47,7 +49,11 @@ Reminder days control notices only. You can log a visit on any day. Annual targe
 
 For year planning, December defaults to the coming year. Explicit years take precedence. The terminal shows a colour year banner on compatible displays. Set `NO_COLOR=1` for plain text. Dictation uses your device's voice input.
 
-For speaking goals the skill distinguishes [TED conference nominations](https://help.ted.com/hc/en-us/articles/360004233254-How-do-I-nominate-a-speaker) from [independent TEDx selection](https://www.ted.com/tedx/speaking-at-tedx).
+## Vague and mixed wish lists
+
+Start with a rough idea in your own words. The skill looks for shared effort, meaningful ambiguity, and a small step you can control. It asks about the missing detail that would most affect the decision. If an outcome depends on an external organisation, it should establish which route you mean before explaining requirements.
+
+The skill reviews intent and consequences during conversation. Local screening also checks individual goals, reasons, actions and fallback text before activation and again before reminders. Flagged list items are left out while other goals remain available. Existing flagged plans keep their data and are excluded from reminders and coaching. The local checks recognise a limited set of English and Hindi phrases. They can flag benign language or miss harmful intent, especially across languages or fields. No external classifier runs in the background.
 
 ## Remove
 
@@ -65,9 +71,9 @@ The CLI and browser work without installing agent integrations. Use `python unsk
 
 Run `python unskip.py web` to open the browser on a temporary loopback port. Use `--no-open` to print the address instead. Stop setup with Ctrl+C when finished. Standalone delivery requires a running viewer.
 
-Use `python unskip.py init` in the terminal to paste a list, choose one goal and choose a flexible action and an optional fallback. Leave the list blank on a later run to choose from saved goals. Declining activation retains the goal. Both setup paths check overlapping times, identical fallback wording, daily durations over 24 hours and a limited set of explicit harmful phrases. These English rules can miss intent or misread context. Review the plan yourself before activating it.
+Use `python unskip.py init` in the terminal to paste a list, choose a goal, a flexible action and an optional fallback. Leave the list blank on a later run to choose from saved goals. Declining activation retains the goal. Both setup paths check overlapping times, identical fallback wording, daily durations over 24 hours and explicit risk patterns. Review the plan yourself before activating it.
 
-For plans with explicit quantities, setup compares daily pace against targets such as “Read 200 pages in 2 weeks”. It checks fallback duration and flags sessions that run past midnight. Local parsing recognises a limited set of English units.
+For plans with explicit quantities, setup compares daily pace against targets such as “Read 200 pages in 2 weeks”. It checks fallback duration and flags sessions that run past midnight. Local pace checks use matching quantity labels and explicit day or week intervals.
 
 The viewer adds a smaller option on the activation day. It selects from 90 short messages using yesterday's logged outcome, including a fallback after a skip. Each message has a 30-day cooldown across all plans. A missing log or exhausted pool produces a plain reminder. Quick reminders created with `add` stay plain.
 

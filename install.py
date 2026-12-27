@@ -20,7 +20,7 @@ SPINNERS = [
     "Refactoring excuses",
     "Checking the human backlog",
 ]
-RUNTIME = ("unskip.py", "unskip_rules.py", "unskip_messages.py", "unskip_web.py", "unskip_schedule.py")
+RUNTIME = ("unskip.py", "unskip_rules.py", "unskip_messages.py", "unskip_web.py", "unskip_schedule.py", "unskip_safety.py")
 MARKER = ".unskip-install.json"
 
 

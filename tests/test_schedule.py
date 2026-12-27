@@ -56,8 +56,8 @@ class ScheduleTests(unittest.TestCase):
         with closing(unskip.connect(Path(self.db.execute('PRAGMA database_list').fetchone()[2]).parent)) as db:
             self.assertEqual(unskip.claim(db, datetime(2027, 1, 1, 7)), (1, "Original plan"))
 
-    def test_talk_and_step_context(self):
-        save_goals(self.db, ["Give a TED talk", "10k steps each day"])
-        for key, phrase in [(1,"TEDx"), (2,"errands")]:
+    def test_topic_words_do_not_trigger_unrelated_advice(self):
+        save_goals(self.db, ["Watch a TED talk", "Learn the first steps of pottery"])
+        for key in (1, 2):
             _, notes = assess(self.db, key, "", "Try it", "Short version", "")
-            self.assertIn(phrase, " ".join(notes))
+            self.assertEqual(notes, [])

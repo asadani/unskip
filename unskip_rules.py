@@ -2,6 +2,7 @@
 from datetime import date, timedelta
 import re
 
+from unskip_safety import allowed, screen
 from unskip_schedule import normalize, store_schedule
 from unskip_messages import MESSAGES, REVIEW
 
@@ -17,18 +18,20 @@ def check_text(value, optional=False):
 
 def save_goals(db, goals):
     cleaned = list(dict.fromkeys(check_text(item) for item in goals if item.strip()))
+    accepted = [goal for goal in cleaned if allowed(goal)]
     with db:
         db.executemany("""
             INSERT INTO resolutions(goal) SELECT ?
             WHERE NOT EXISTS (SELECT 1 FROM resolutions WHERE goal=? AND plan IS NULL)
-        """, [(item, item) for item in cleaned])
+        """, [(item, item) for item in accepted])
+    return len(cleaned) - len(accepted)
 
 
 DURATION = re.compile(
     r"\b(\d{1,6}(?:\.\d+)?)\s*(hours?|hrs?|h|minutes?|mins?|m)\b"
     r"(?:\s*(?:and\s+)?(\d{1,3})\s*(?:minutes?|mins?|m)\b)?", re.I
 )
-QUANTITY = re.compile(r"\b(\d{1,7})\s+(pages?|words?|books?|articles?|chapters?|km|miles?)\b", re.I)
+QUANTITY = re.compile(r"(?<![\w.,])(\d{1,3}(?:,\d{3}){1,2}|\d{1,9})\s+([a-z]+)\b", re.I)
 
 
 def duration(text):
@@ -43,9 +46,10 @@ def duration(text):
 
 
 def quantity(text):
-    match = QUANTITY.search(text)
-    if match:
-        return int(match[1]), match[2].lower().removesuffix("s")
+    for match in QUANTITY.finditer(text):
+        unit = match[2].lower().removesuffix("s")
+        if unit not in {"day", "week", "month", "year", "of", "per", "a", "an", "to", "in"}:
+            return int(match[1].replace(",", "")), unit
     return None
 
 
@@ -78,14 +82,11 @@ def review_question(today, full, partial, skipped, count):
 
 
 def validate_action(*fields, daily=True):
+    screen(*fields)
+    if not daily:
+        return
     for field in fields:
         text = " ".join(field.casefold().split())
-        if re.search(r"\b(?:harass|stalk|blackmail|poison|attack|hurt|kill) (?:myself|my |someone|people|them|him|her|a person|a coworker)", text):
-            raise ValueError("This may harm someone. Choose a safe action before scheduling it.")
-        if re.search(r"\b(?:go without sleep|stop eating entirely|starve myself)\b", text):
-            raise ValueError("This could put you at risk. Choose a safer commitment.")
-        if not daily:
-            continue
         minutes = duration(text)
         if minutes is not None and not 0 < minutes < 1440:
             raise ValueError("Choose a daily action longer than zero and shorter than 24 hours.")
@@ -120,14 +121,8 @@ def assess(db, key, reason, action, fallback, start, begins="", weekdays="daily"
     conflicts = db.execute("SELECT COUNT(*) FROM plans WHERE start=?", (start,)).fetchone()[0]
     if start and conflicts:
         warnings.append(f"You already have {conflicts} commitment(s) at this time.")
-    if re.search(r"\bwalk\w*\b.*\bworld\b|\bworld\b.*\bwalk\w*\b", goal, re.I):
-        warnings.append("If you mean 40,000 km in one year, that is about 110 km a day. Is a shorter route realistic?")
-    if re.search(r"\bTED\s+talk\b", goal, re.I) and not re.search(r"\bTEDx\b", goal, re.I):
-        warnings.append("TED conference, independent TEDx event or another stage? "
-                        "TED takes nominations. TEDx teams select locally. "
-                        "A smaller conference can be a first audience.")
-    if re.search(r"\bsteps?\b", goal, re.I):
-        warnings.append("Count treadmill time, errands and regular breaks once before adding a walk.")
+    if goal.casefold().strip(" .!?") == action.casefold().strip(" .!?"):
+        warnings.append("What is one small action you could take toward this goal?")
     return goal, warnings
 
 

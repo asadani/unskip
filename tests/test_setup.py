@@ -38,10 +38,10 @@ class SetupTests(unittest.TestCase):
             self.assertIn('role="alert"', result)
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM plans").fetchone()[0], 0)
 
-    def test_ambitious_goal_receives_feasibility_question(self):
+    def test_no_invented_distance_for_unspecified_route(self):
         save_goals(self.db, ["Walk around the world in a year"])
         _, warnings = assess(self.db, 1, "", "Walk 1 km", "Walk 1 block", "10:00")
-        self.assertIn("110 km", warnings[0])
+        self.assertEqual(warnings, [])
 
     def test_context_and_cooldown(self):
         save_goals(self.db, ["Read"])

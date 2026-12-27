@@ -75,6 +75,19 @@ class InstallationTests(unittest.TestCase):
         self.assertFalse(self.skill.exists())
         self.assertIn("Read 10 pages", self.run_command(sys.executable, ROOT / "unskip.py", "status").stdout)
 
+    def test_clean_home_only_uses_local_storage(self):
+        self.env.pop("UNSKIP_HOME")
+        home = Path(self.env["HOME"])
+        self.install("both")
+        cli = self.hook(self.claude)[:-1]
+        self.run_command(*cli, "plan", "--confirm", data=self.plan)
+        self.run_command(*cli, "done", "1")
+        other_cli = self.hook(self.codex)[:-1]
+        self.assertIn("1 completed", self.run_command(*other_cli, "review", "1").stdout)
+        self.assertEqual({entry.name for entry in home.iterdir()},
+                         {".unskip", ".codex", ".agents", ".claude"})
+        self.assertEqual(list((home / ".unskip").iterdir()), [home / ".unskip/plans.sqlite"])
+
     def test_custom_spinner_and_malformed_file(self):
         self.claude.parent.mkdir()
         original = {"spinnerVerbs": {"mode": "replace", "verbs": ["Custom"]}}

@@ -56,7 +56,7 @@ li{font-size:13px;gap:5px;padding:0}li span{width:22px;line-height:20px;font-siz
 
 
 def page(step, body):
-    steps = ["Your list", "Daily plan", "Review"]
+    steps = ["Your list", "Your plan", "Review"]
     items = []
     for index, name in enumerate(steps, 1):
         active = ' aria-current="step"' if step == index else ''
@@ -81,13 +81,16 @@ def render(db, fields):
         <textarea autofocus name="goals" rows="5" placeholder="Read 12 books this year&#10;Walk after dinner&#10;Call my parents more often"
         {'' if count else 'required'}>{escape(fields.get('goals',''))}</textarea></label>
         <footer><span>{saved}</span><button name="stage" value="list">Choose a goal →</button></footer></form>""")
+    excluded = 0
     if stage == "list":
-        save_goals(db, fields.get("goals", "").splitlines())
+        excluded = save_goals(db, fields.get("goals", "").splitlines())
     if stage not in ("list", "edit", "review", "activate"):
         raise ValueError("Unknown setup step.")
     pending = dict(db.execute("SELECT id,goal FROM resolutions WHERE plan IS NULL ORDER BY id"))
+    notice = ('<div class="notice" role="alert">Some entries could involve harm. '
+              'They were left out. Describe the safe outcome you want.</div>' if excluded else '')
     if not pending:
-        return page(1, '<h1>Add a resolution first</h1><a href="/">Back to your list</a>')
+        return page(1, notice + '<h1>Add a resolution first</h1><a href="/">Back to your list</a>')
     key = int(next(iter(pending)) if stage == "list" else fields.get("key", ""))
     if key not in pending:
         raise ValueError("This plan is already active or unavailable.")
@@ -106,7 +109,7 @@ def render(db, fields):
         options = "".join(f'<option value="{i}" {"selected" if i == key else ""}>{escape(title)}</option>'
                           for i, title in pending.items())
         return page(2, f"""<small>One commitment</small><h1>Make it fit your life.</h1>
-        {error}<form method="post"><label>Which goal comes first?<select name="key">{options}</select></label>
+        {notice}{error}<form method="post"><label>Which goal comes first?<select name="key">{options}</select></label>
         <label>Why does it matter? (optional)<input name="reason" value="{reason}" maxlength="500"></label>
         <label>Action<input required name="action" value="{action}" placeholder="Read 10 pages" maxlength="500"></label>
         <label>Smaller step (optional)<input name="fallback" value="{fallback}" placeholder="Read one page" maxlength="500"></label>
