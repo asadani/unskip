@@ -2,7 +2,7 @@
 
 import argparse
 from contextlib import closing
-from datetime import datetime
+from datetime import date, datetime, timedelta
 import os
 from pathlib import Path
 import sqlite3
@@ -27,6 +27,10 @@ def connect(folder):
         );
         CREATE TABLE IF NOT EXISTS last_signal (
             id INTEGER PRIMARY KEY, stamp INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS resolutions (
+            id INTEGER PRIMARY KEY, goal TEXT NOT NULL, plan INTEGER UNIQUE,
+            reason TEXT, fallback TEXT, created TEXT
         );
     """)
     return db
@@ -75,14 +79,98 @@ def watch(db, folder, scheduled):
         time.sleep(30 if scheduled else 1)
 
 
+def ask(prompt, optional=False):
+    while True:
+        value = input(prompt).strip()
+        if value.isprintable() and (value or optional):
+            return value
+        print("Use plain text on one line.")
+
+
+def onboard(db):
+    print("What are your resolutions? Enter one per line, then a blank line.")
+    goals = []
+    while goal := ask("> ", optional=True):
+        goals.append((goal,))
+    with db:
+        db.executemany("INSERT INTO resolutions(goal) VALUES (?)", goals)
+    pending = dict(db.execute("SELECT id, goal FROM resolutions WHERE plan IS NULL ORDER BY id"))
+    if not pending:
+        print("No pending resolutions.")
+        return
+    for key, goal in pending.items():
+        print(f"[{key}] {goal}")
+    choice = ask("Which one matters most this week? Enter its number or leave blank to save: ", True)
+    if not choice:
+        return
+    if choice not in {str(key) for key in pending}:
+        print("Unknown number. List saved. Run init again to choose.")
+        return
+    key = int(choice)
+    reason = ask("What makes this important to you? (optional) ", True)
+    print("Think about last week's schedule. What would have fitted on a busy day?")
+    action = ask("Daily action to show in your reminder: ")
+    fallback = ask("Smaller alternative for difficult days: ")
+    while True:
+        try:
+            start = datetime.strptime(ask("Local time (HH:MM): "), "%H:%M").strftime("%H:%M")
+            break
+        except ValueError:
+            print("Use a time from 00:00 to 23:59.")
+    print(f"\nGoal: {pending[key]}")
+    if reason:
+        print(f"Why: {reason}")
+    print(f"Every day from {start}: {action}\nSmaller option: {fallback}")
+    conflicts = db.execute("SELECT COUNT(*) FROM plans WHERE start=?", (start,)).fetchone()[0]
+    if conflicts:
+        print(f"You already have {conflicts} commitment(s) at this time.")
+    if ask("Is this realistic and safe for you and others? Activate [y/N] ", True).lower() not in ("yes", "y"):
+        print("Goal saved for later. The proposed schedule was discarded.")
+        return
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        if not db.execute("SELECT 1 FROM resolutions WHERE id=? AND plan IS NULL", (key,)).fetchone():
+            print("This resolution was already activated.")
+            return
+        plan = db.execute("INSERT INTO plans(title,start) VALUES (?,?)", (action, start)).lastrowid
+        db.execute("""UPDATE resolutions SET plan=?, reason=?, fallback=?, created=?
+                      WHERE id=?""", (plan, reason, fallback, date.today().isoformat(), key))
+    print(f"Activated daily commitment #{plan}.")
+
+
+def review(db, today):
+    print(f"Week ending {today} · recorded activity")
+    since = (today - timedelta(days=6)).isoformat()
+    rows = db.execute("""
+        SELECT p.id, p.title, r.goal, r.fallback, r.created,
+               COUNT(CASE WHEN d.state='done' THEN 1 END),
+               COUNT(CASE WHEN d.state='partial' THEN 1 END),
+               COUNT(CASE WHEN d.state='skipped' THEN 1 END)
+        FROM plans p LEFT JOIN resolutions r ON p.id=r.plan
+        LEFT JOIN days d ON p.id=d.plan AND d.day BETWEEN ? AND ?
+        GROUP BY p.id ORDER BY p.id
+    """, (since, today.isoformat()))
+    for key, title, goal, fallback, created, full, partial, skipped in rows:
+        print(f"[{key}] {goal or title}")
+        if created:
+            print(f"  Since {created} · {title} · Smaller option: {fallback}")
+        print(f"  Last 7 days: {full} completed, {partial} partial, {skipped} skipped")
+    print("Unlogged days are unknown.")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("init", help="Save a resolution list and confirm one daily plan")
+    commands.add_parser("review", help="Review the last seven days")
     add = commands.add_parser("add", help="Create a daily reminder")
     add.add_argument("--at", required=True, metavar="HH:MM")
     commands.add_parser("status", help="Show today's plan")
-    done = commands.add_parser("done", help="Log today's completion")
-    done.add_argument("id", type=int)
+    outcomes = {"done": "done", "partial": "partial", "skip": "skipped", "undo": "unrecorded"}
+    for command in outcomes:
+        entry = commands.add_parser(command, help=f"Set a day's outcome to {outcomes[command]}")
+        entry.add_argument("id", type=int)
+        entry.add_argument("--date", type=date.fromisoformat, default=date.today())
     viewer = commands.add_parser("watch", help="Show reminders in this terminal")
     viewer.add_argument("--scheduled", action="store_true",
                         help="Check the clock independently of coding sessions")
@@ -90,7 +178,11 @@ def main():
     folder = data_dir()
     with closing(connect(folder)) as db, db:
         today = datetime.now().date().isoformat()
-        if args.command == "add":
+        if args.command == "init":
+            onboard(db)
+        elif args.command == "review":
+            review(db, date.today())
+        elif args.command == "add":
             try:
                 start = datetime.strptime(args.at, "%H:%M").strftime("%H:%M")
             except ValueError:
@@ -109,11 +201,17 @@ def main():
             print(f"{today} · {len(rows)} daily commitments")
             for key, start, title, state in rows:
                 print(f"[{key}] {start}  {title}  ({state})")
-        elif args.command == "done":
-            if not db.execute("SELECT 1 FROM plans WHERE id=?", (args.id,)).fetchone():
+        elif args.command in outcomes:
+            row = db.execute("""SELECT created FROM plans p LEFT JOIN resolutions r
+                                ON p.id=r.plan WHERE p.id=?""", (args.id,)).fetchone()
+            if not row:
                 parser.error("Unknown commitment")
-            db.execute("INSERT OR REPLACE INTO days VALUES (?, ?, 'done')", (args.id, today))
-            print(f"Recorded #{args.id} for {today}.")
+            day = args.date.isoformat()
+            if day > today or (row[0] and day < row[0]):
+                parser.error("Choose a date within the active plan, up to today.")
+            state = outcomes[args.command]
+            db.execute("INSERT OR REPLACE INTO days VALUES (?, ?, ?)", (args.id, day, state))
+            print(f"Recorded #{args.id} for {day}: {state}.")
         elif args.command == "watch":
             print("Watching for scheduled times." if args.scheduled else "Waiting for a turn to end.", flush=True)
             try:
@@ -123,4 +221,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (EOFError, KeyboardInterrupt):
+        print("\nStopped.")

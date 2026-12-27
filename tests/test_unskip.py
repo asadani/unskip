@@ -4,6 +4,7 @@ from datetime import datetime, timedelta
 import os
 from pathlib import Path
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import unittest
 
@@ -49,3 +50,31 @@ class ReminderTests(unittest.TestCase):
             self.assertEqual((result.returncode, result.stdout, result.stderr), (0, b"", b""))
         self.assertEqual((self.folder / "turn-ended").read_bytes(), b"")
         self.assertFalse((self.folder / "missing").exists())
+
+    def cli(self, *args, answers=""):
+        return subprocess.run(
+            [sys.executable, unskip.__file__, *args], input=answers, text=True,
+            env=dict(os.environ, UNSKIP_HOME=str(self.folder)),
+            capture_output=True, check=True, timeout=5
+        ).stdout
+
+    def test_saved_list_and_confirmation(self):
+        self.cli("init", answers="Read books\nWalk\n\n1\n\nRead daily\nOne page\n18:00\nn\n")
+        self.assertNotIn("Read daily", self.cli("status"))
+        output = self.cli("init", answers="\n1\nRelax\nRead daily\nOne page\n18:00\ny\n")
+        self.assertIn("already have", output)
+        self.assertIn("Read daily", self.cli("status"))
+        self.assertIn("Walk", self.cli("init", answers="\n\n"))
+        self.cli("partial", "2")
+        self.assertIn("1 partial", self.cli("review"))
+        self.cli("done", "2")
+        self.assertIn("1 completed, 0 partial", self.cli("review"))
+        self.cli("undo", "2")
+        self.assertIn("0 completed, 0 partial", self.cli("review"))
+
+    def test_late_entry_and_invalid_future(self):
+        yesterday = datetime.now().date() - timedelta(days=1)
+        self.cli("skip", "1", "--date", yesterday.isoformat())
+        self.assertIn("1 skipped", self.cli("review"))
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.cli("done", "1", "--date", "2999-01-01")
