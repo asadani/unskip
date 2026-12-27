@@ -8,7 +8,7 @@ from pathlib import Path
 import sqlite3
 import time
 
-from unskip_rules import activate, assess, reminder, save_goals, validate_action
+from unskip_rules import activate, assess, reminder, review_question, save_goals, validate_action
 
 
 def data_dir():
@@ -135,7 +135,7 @@ def onboard(db):
     print(f"Activated daily commitment #{plan}.")
 
 
-def review(db, today):
+def review(db, today, plan_id=None):
     print(f"Week ending {today} · recorded activity")
     since = (today - timedelta(days=6)).isoformat()
     rows = db.execute("""
@@ -145,13 +145,21 @@ def review(db, today):
                COUNT(CASE WHEN d.state='skipped' THEN 1 END)
         FROM plans p LEFT JOIN resolutions r ON p.id=r.plan
         LEFT JOIN days d ON p.id=d.plan AND d.day BETWEEN ? AND ?
+        WHERE (? IS NULL OR p.id=?)
         GROUP BY p.id ORDER BY p.id
-    """, (since, today.isoformat()))
+    """, (since, today.isoformat(), plan_id, plan_id)).fetchall()
+    if not rows:
+        print("No matching plans.")
+        return
     for key, title, goal, fallback, created, full, partial, skipped in rows:
         print(f"[{key}] {goal or title}")
         if created:
             print(f"  Since {created} · {title} · Smaller option: {fallback}")
         print(f"  Last 7 days: {full} completed, {partial} partial, {skipped} skipped")
+        if created:
+            question = review_question(today, full, partial, skipped, len(rows))
+            if question:
+                print(f"  {question}")
     print("Unlogged days are unknown.")
 
 
@@ -161,7 +169,8 @@ def main():
     web = commands.add_parser("web", help="Open local browser onboarding")
     web.add_argument("--no-open", action="store_true")
     commands.add_parser("init", help="Save a resolution list and confirm one daily plan")
-    commands.add_parser("review", help="Review the last seven days")
+    report = commands.add_parser("review", help="Review the last seven days")
+    report.add_argument("id", nargs="?", type=int, help="Limit the report to this plan")
     add = commands.add_parser("add", help="Create a daily reminder")
     add.add_argument("--at", required=True, metavar="HH:MM")
     commands.add_parser("status", help="Show today's plan")
@@ -186,7 +195,7 @@ def main():
             except ValueError as error:
                 parser.error(str(error))
         elif args.command == "review":
-            review(db, date.today())
+            review(db, date.today(), args.id)
         elif args.command == "add":
             try:
                 start = datetime.strptime(args.at, "%H:%M").strftime("%H:%M")

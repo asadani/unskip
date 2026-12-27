@@ -4,7 +4,8 @@ from tempfile import TemporaryDirectory
 import unittest
 
 import unskip
-from unskip_rules import activate, assess, save_goals
+from unskip_messages import MESSAGES, REVIEW
+from unskip_rules import activate, assess, review_question, save_goals
 from unskip_web import render
 
 
@@ -48,7 +49,7 @@ class SetupTests(unittest.TestCase):
         start = datetime.combine(date.today(), datetime.min.time()).replace(hour=18)
         self.assertIn("One page", unskip.claim(self.db, start)[1])
         self.assertEqual(unskip.claim(self.db, start + timedelta(days=1))[1], "Read 10 pages")
-        for offset, state in enumerate(["partial", "skipped", "done", "done", "done", "done"], 1):
+        for offset, state in enumerate(["partial", "skipped", "done", "done"], 1):
             day = start + timedelta(days=offset)
             with self.db:
                 self.db.execute("UPDATE days SET state=? WHERE plan=? AND day=?",
@@ -58,4 +59,38 @@ class SetupTests(unittest.TestCase):
                 self.assertIn("smaller step", message)
             if state == "skipped":
                 self.assertIn("One page", message)
-        self.assertEqual(message, "Read 10 pages")
+            if offset == 3:
+                first = message
+        self.assertNotEqual(message, first)
+
+    def test_catalog_cooldown_across_plans(self):
+        lines = [line for group in MESSAGES.values() for line in group]
+        self.assertEqual(len(set(lines + list(REVIEW.values()))), 100)
+        save_goals(self.db, ["Read"])
+        plan = activate(self.db, 1, "", "Read 10 pages", "One page", "18:00")
+        tomorrow = date.today() + timedelta(days=1)
+        with self.db:
+            self.db.executemany("INSERT INTO message_history VALUES (?, ?)",
+                                [(line, date.today().isoformat()) for line in MESSAGES["done"]])
+            self.db.execute("INSERT INTO days VALUES (?, ?, 'done')", (plan, date.today().isoformat()))
+        self.assertEqual(unskip.claim(self.db, datetime.combine(tomorrow, datetime.max.time()))[1],
+                         "Read 10 pages")
+        later = date.today() + timedelta(days=30)
+        with self.db:
+            self.db.execute("INSERT INTO days VALUES (?, ?, 'done')",
+                            (plan, (later - timedelta(days=1)).isoformat()))
+        self.assertIn(MESSAGES["done"][0], unskip.claim(self.db, datetime.combine(later, datetime.max.time()))[1])
+
+    def test_time_budget_and_pace(self):
+        save_goals(self.db, ["Read 200 pages in 2 weeks"])
+        _, warnings = assess(self.db, 1, "", "Read 10 pages", "Read 2 pages", "18:00")
+        self.assertIn("140 of 200", warnings[0])
+        with self.assertRaisesRegex(ValueError, "Shorten"):
+            assess(self.db, 1, "", "Read 1 hour", "Read 65 minutes", "18:00")
+        _, warnings = assess(self.db, 1, "", "Read 1 hour 30 minutes", "Read 5 minutes", "23:00")
+        self.assertIn("midnight", warnings[0])
+
+    def test_reflection_needs_evidence(self):
+        self.assertIsNone(review_question(date.today(), 0, 0, 0, 1))
+        self.assertIn(review_question(date.today(), 0, 2, 0, 1),
+                      (REVIEW["expectations"], REVIEW["all_or_nothing"]))

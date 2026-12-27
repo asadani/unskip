@@ -29,7 +29,9 @@ Run `python unskip.py web` to open the browser on a temporary loopback port. Use
 
 Use `python unskip.py init` in the terminal to paste a list, choose one goal and review a daily action and a smaller fallback. Leave the list blank on a later run to choose from saved goals. Declining activation retains the goal. Both setup paths check overlapping times, identical fallback wording, daily durations over 24 hours and a limited set of explicit harmful phrases. These English rules can miss intent or misread context. Review the plan yourself before activating it.
 
-The viewer adds a smaller option on the activation day. It selects from nine short messages using yesterday's logged outcome, including a fallback after a skip. Each message has a 30-day cooldown across all plans. A missing log or exhausted pool produces a plain reminder. Quick reminders created with `add` stay plain.
+For plans with explicit quantities, setup compares daily pace against targets such as “Read 200 pages in 2 weeks”. It checks fallback duration and flags sessions that run past midnight. Local parsing recognises a limited set of English units.
+
+The viewer adds a smaller option on the activation day. It selects from 90 short messages using yesterday's logged outcome, including a fallback after a skip. Each message has a 30-day cooldown across all plans. A missing log or exhausted pool produces a plain reminder. Quick reminders created with `add` stay plain.
 
 Use the plan ID from `status` to update a day. The most recent entry replaces the previous outcome. Undo clears the recorded outcome and suppresses repeat reminders for that day.
 
@@ -39,6 +41,12 @@ python unskip.py skip 1 --date 2026-12-26
 python unskip.py undo 1
 python unskip.py review
 ```
+
+## Optional conversation review
+
+Run `python unskip.py review 1` to limit output to plan 1. Reviews draw from ten questions based on recorded activity. Empty logs receive no interpretation.
+
+The [Codex skill](skills/unskip/SKILL.md) is optional. To enable it, copy the `skills/unskip` directory into your personal `~/.agents/skills/` directory, preserving its `agents/openai.yaml` policy. In a fresh conversation, try `$unskip Review plan 1` or `$unskip Help me fit three writing sessions around a busy week`. The selected summary becomes part of that conversation. Keep it local by using the CLI alone. The skill has no background role or hook dependency.
 
 ## Privacy and scope
 

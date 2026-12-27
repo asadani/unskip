@@ -2,6 +2,8 @@
 from datetime import date, datetime, timedelta
 import re
 
+from unskip_messages import MESSAGES, REVIEW
+
 
 def check_text(value, optional=False):
     value = value.strip()
@@ -21,6 +23,59 @@ def save_goals(db, goals):
         """, [(item, item) for item in cleaned])
 
 
+DURATION = re.compile(
+    r"\b(\d{1,6}(?:\.\d+)?)\s*(hours?|hrs?|h|minutes?|mins?|m)\b"
+    r"(?:\s*(?:and\s+)?(\d{1,3})\s*(?:minutes?|mins?|m)\b)?", re.I
+)
+QUANTITY = re.compile(r"\b(\d{1,7})\s+(pages?|words?|books?|articles?|chapters?|km|miles?)\b", re.I)
+
+
+def duration(text):
+    match = DURATION.search(text)
+    if not match:
+        return None
+    amount, unit, extra = match.groups()
+    if unit.casefold().startswith("h"):
+        return float(amount) * 60 + int(extra or 0)
+    # A single m can also mean metres.
+    return None if unit.casefold() == "m" else float(amount)
+
+
+def quantity(text):
+    match = QUANTITY.search(text)
+    if match:
+        return int(match[1]), match[2].lower().removesuffix("s")
+    return None
+
+
+def pace_warning(goal, action):
+    target = quantity(goal)
+    step = quantity(action)
+    period = re.search(r"\bin\s+(\d{1,4})\s+(days?|weeks?)\b", goal, re.I)
+    if not target or not step or target[1] != step[1] or not period:
+        return None
+    days = int(period[1]) * (7 if period[2].lower().startswith("week") else 1)
+    if not days:
+        raise ValueError("Allow at least one day for this goal.")
+    if days * step[0] < target[0]:
+        return (f"At {step[0]} per day for {days} days you would reach {step[0] * days} "
+                f"of {target[0]}. Would you change the daily action or the deadline?")
+
+
+def review_question(today, full, partial, skipped, count):
+    if full + partial + skipped == 0:
+        return None
+    if skipped >= 2:
+        topics = ("recovery", "environment", "motivation")
+    elif partial > full:
+        topics = ("expectations", "all_or_nothing")
+    elif count > 2 and skipped:
+        topics = ("overload", "conviction")
+    else:
+        topics = ("reward", "process", "feedback")
+    return REVIEW[topics[today.toordinal() // 7 % len(topics)]]
+
+
 def validate_action(*fields, daily=True):
     for field in fields:
         text = " ".join(field.casefold().split())
@@ -30,11 +85,9 @@ def validate_action(*fields, daily=True):
             raise ValueError("This could put you at risk. Choose a safer commitment.")
         if not daily:
             continue
-        duration = re.search(r"\b(\d{1,6})\s*(hours?|hrs?|minutes?|mins?)\b", text)
-        if duration:
-            amount, unit = duration.groups()
-            if int(amount) > (24 if unit.startswith("h") else 1440):
-                raise ValueError("That daily action exceeds 24 hours. Choose a smaller step.")
+        minutes = duration(text)
+        if minutes is not None and not 0 < minutes < 1440:
+            raise ValueError("Choose a daily action longer than zero and shorter than 24 hours.")
 
 
 def assess(db, key, reason, action, fallback, start):
@@ -55,7 +108,18 @@ def assess(db, key, reason, action, fallback, start):
             raise ValueError
     except ValueError:
         raise ValueError("Use a local time from 00:00 to 23:59.") from None
+    main_time, short_time = duration(action), duration(fallback)
+    if main_time and short_time and short_time >= main_time:
+        raise ValueError("The fallback takes at least as long as the daily action. Shorten it.")
+    main_size, short_size = quantity(action), quantity(fallback)
     warnings = []
+    if main_size and short_size and main_size[1] == short_size[1] and short_size[0] >= main_size[0]:
+        warnings.append("The fallback asks for at least as much. Could you reduce the amount?")
+    pace = pace_warning(goal, action)
+    if pace:
+        warnings.append(pace)
+    if main_time and main_time + int(start[:2]) * 60 + int(start[3:]) > 1440:
+        warnings.append("This session would run past midnight. Does that fit your schedule?")
     conflicts = db.execute("SELECT COUNT(*) FROM plans WHERE start=?", (start,)).fetchone()[0]
     if conflicts:
         warnings.append(f"You already have {conflicts} commitment(s) at this time.")
@@ -74,25 +138,6 @@ def activate(db, key, reason, action, fallback, start):
         db.execute("""UPDATE resolutions SET plan=?, reason=?, fallback=?, created=?
                       WHERE id=?""", (plan, reason, fallback, date.today().isoformat(), key))
         return plan
-
-
-MESSAGES = {
-    "skipped": (
-        "Pick up where you left off.",
-        "What would make coming back easier today?",
-        "A new day gives you another chance to start.",
-    ),
-    "partial": (
-        "Yesterday's smaller step counts.",
-        "You made time for the shorter version yesterday.",
-        "Every small promise you keep gives you another reason to trust yourself.",
-    ),
-    "done": (
-        "You logged this yesterday. Ready for today?",
-        "What worked yesterday that you could repeat today?",
-        "New Year's resolutions are made on exceptional days but must survive ordinary ones.",
-    ),
-}
 
 
 def reminder(db, plan, action, today):
