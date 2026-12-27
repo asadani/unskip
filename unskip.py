@@ -10,6 +10,7 @@ from pathlib import Path
 import sqlite3
 import time
 
+from unskip_display import MODES, turn_tip, working_line
 from unskip_safety import allowed, screen
 from unskip_schedule import SCHEMA, WEEK, banner, describe, normalize, planning_year, store_schedule
 from unskip_rules import (
@@ -22,9 +23,9 @@ def data_dir():
     return Path(override).expanduser() if override else Path.home() / ".unskip"
 
 
-def connect(folder):
+def connect(folder, timeout=5):
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-    db = sqlite3.connect(folder / "plans.sqlite")
+    db = sqlite3.connect(folder / "plans.sqlite", timeout=timeout)
     db.executescript("""
         CREATE TABLE IF NOT EXISTS plans (
             id INTEGER PRIMARY KEY, title TEXT NOT NULL, start TEXT NOT NULL
@@ -48,11 +49,25 @@ def connect(folder):
     return db
 
 
-def claim(db, now, signal_stamp=None):
+def claim(db, now, signal_stamp=None, *, viewer=None):
     """Claim one eligible reminder across all viewers for this local day."""
     day = now.date().isoformat()
     with db:
         db.execute("BEGIN IMMEDIATE")
+        if viewer:
+            # Status commands are polled repeatedly. Keep the notice visible in
+            # the claiming session only, until logged or the display interval ends.
+            db.execute("""CREATE TABLE IF NOT EXISTS status_notice (
+                session TEXT PRIMARY KEY, plan INTEGER, expires REAL, message TEXT
+            )""")
+            db.execute("DELETE FROM status_notice WHERE expires<=?", (now.timestamp(),))
+            current = db.execute("""
+                SELECT n.plan, n.message FROM status_notice n
+                JOIN days d ON d.plan=n.plan AND d.day=? AND d.state='shown'
+                WHERE n.session=?
+            """, (day, viewer)).fetchone()
+            if current:
+                return current
         if signal_stamp is not None:
             result = db.execute("""
                 INSERT INTO last_signal VALUES (1, ?)
@@ -77,7 +92,11 @@ def claim(db, now, signal_stamp=None):
             if not allowed(title, goal or "", reason or "", fallback or ""):
                 continue
             db.execute("INSERT INTO days VALUES (?, ?, 'shown')", (key, day))
-            return key, reminder(db, key, title, now.date())
+            text = reminder(db, key, title, now.date())
+            if viewer:
+                db.execute("INSERT OR REPLACE INTO status_notice VALUES (?,?,?,?)",
+                           (viewer, key, now.timestamp() + 120, text))
+            return key, text
 
 
 def watch(db, folder, scheduled):
@@ -195,7 +214,7 @@ def review(db, today, plan_id=None):
     print("Unlogged days are unknown.")
 
 
-def handle_hook(folder):
+def handle_hook(folder, mode="reminders-only"):
     """Emit a user-facing Stop notice. Every failure must let the turn finish."""
     try:
         event = json.load(sys.stdin)
@@ -204,13 +223,42 @@ def handle_hook(folder):
         if event.get("agent_id") or event.get("stop_hook_active"):
             return
         path = folder / "plans.sqlite"
+        if not path.is_file() and mode == "reminders-only":
+            return
+        now = datetime.now()
+        with closing(connect(folder, timeout=0.15)) as db:
+            row = claim(db, now)
+            message = f"Unskip [{row[0]}] {row[1]}" if row else turn_tip(db, now, mode)
+        if message:
+            print(json.dumps({"systemMessage": message}))
+    except (OSError, ValueError, sqlite3.Error, RecursionError):
+        return
+
+
+def statusline(folder, mode):
+    """Antigravity CLI displays stdout separately from the model conversation."""
+    try:
+        event = json.load(sys.stdin)
+        if not isinstance(event, dict):
+            return
+        now = datetime.now()
+        state = event.get("agent_state")
+        if state in ("working", "tool_use"):
+            line = working_line(now, mode)
+            if line:
+                print(line)
+            return
+        session = event.get("conversation_id") or event.get("session_id")
+        if state != "idle" or not isinstance(session, str) or not session:
+            return
+        path = folder / "plans.sqlite"
         if not path.is_file():
             return
         with closing(sqlite3.connect(path, timeout=0.15)) as db:
             db.execute(SCHEMA)
-            row = claim(db, datetime.now())
+            row = claim(db, now, viewer=session)
         if row:
-            print(json.dumps({"systemMessage": f"Unskip [{row[0]}] {row[1]}"}))
+            print(f"Unskip [{row[0]}] {row[1]}")
     except (OSError, ValueError, sqlite3.Error, RecursionError):
         return
 
@@ -265,7 +313,10 @@ def main():
     timing.add_argument("--days", help="daily or mon,wed,fri")
     timing.add_argument("--from", dest="begins")
     timing.add_argument("--annual", help="Target completed days per calendar year")
-    commands.add_parser("hook", help="Handle an agent Stop event from stdin")
+    hook = commands.add_parser("hook", help="Handle an agent Stop event from stdin")
+    hook.add_argument("--mode", choices=MODES, default="reminders-only")
+    line = commands.add_parser("statusline", help="Render the Antigravity CLI status line")
+    line.add_argument("--mode", choices=MODES, default="subtle")
     plan = commands.add_parser("plan", help="Preview an agent-supplied JSON plan from stdin")
     plan.add_argument("--confirm", action="store_true", help="Save a reviewed plan")
     web = commands.add_parser("web", help="Open local browser onboarding")
@@ -291,7 +342,10 @@ def main():
         return
     folder = data_dir()
     if args.command == "hook":
-        handle_hook(folder)
+        handle_hook(folder, args.mode)
+        return
+    if args.command == "statusline":
+        statusline(folder, args.mode)
         return
     with closing(connect(folder)) as db, db:
         today = datetime.now().date().isoformat()

@@ -1,4 +1,7 @@
 import json
+from datetime import datetime, timedelta
+import sqlite3
+from contextlib import closing
 import os
 from pathlib import Path
 import shlex
@@ -57,8 +60,6 @@ class InstallationTests(unittest.TestCase):
         self.assertIn("Already active", self.run_command(*cli, "plan", "--confirm", data=self.plan).stdout)
         self.assertEqual(self.run_command(*claude, data=self.event).stdout, "")
         # Advance past the first eligible day without waiting for midnight.
-        import sqlite3
-        from contextlib import closing
         with closing(sqlite3.connect(Path(self.env["UNSKIP_HOME"]) / "plans.sqlite")) as db, db:
             db.execute("UPDATE schedules SET begins='2020-01-01'")
         self.assertEqual(self.run_command(*claude, data=dict(self.event, agent_id="child")).stdout, "")
@@ -99,6 +100,102 @@ class InstallationTests(unittest.TestCase):
         self.claude.write_text("{invalid")
         self.assertNotEqual(self.install("claude", check=False).returncode, 0)
         self.assertEqual(self.claude.read_text(), "{invalid")
+
+    def test_switch_modes_and_restore_existing_display(self):
+        original = {"spinnerVerbs": {"mode": "append", "verbs": ["My own"]},
+                    "spinnerTipsOverride": {"tips": ["Personal"]}, "spinnerTipsEnabled": False}
+        self.claude.parent.mkdir()
+        self.claude.write_text(json.dumps(original))
+        self.install("claude", "--mode", "immersive")
+        self.install("claude")
+        settings = json.loads(self.claude.read_text())
+        self.assertTrue(settings["spinnerTipsEnabled"])
+        self.assertEqual(settings["spinnerVerbs"]["mode"], "replace")
+        self.assertEqual(len(set(settings["spinnerVerbs"]["verbs"])), 36)
+        self.assertEqual(len(set(settings["spinnerTipsOverride"]["tips"])), 24)
+        self.assertTrue(settings["spinnerTipsOverride"]["excludeDefault"])
+        self.install("claude", "--mode", "reminders-only")
+        settings = json.loads(self.claude.read_text())
+        self.assertEqual(len(settings.pop("hooks")["Stop"]), 1)
+        self.assertEqual(settings, original)
+        self.install("claude", "--uninstall")
+        self.assertEqual(json.loads(self.claude.read_text()), original)
+
+    def test_legacy_spinner_upgrade(self):
+        self.install("claude")
+        settings = json.loads(self.claude.read_text())
+        marker = self.claude.parent / "skills/unskip/.unskip-install.json"
+        record = json.loads(marker.read_text())
+        record.pop("display")
+        record.pop("mode")
+        settings.pop("spinnerTipsOverride")
+        record["spinner"] = settings["spinnerVerbs"] = {"mode":"append", "verbs":["Old"]}
+        marker.write_text(json.dumps(record))
+        self.claude.write_text(json.dumps(settings))
+        self.install("claude", "--mode", "immersive")
+        self.install("claude", "--mode", "subtle")
+        config = json.loads(self.claude.read_text())
+        self.assertFalse(config["spinnerTipsOverride"]["excludeDefault"])
+        self.assertEqual(config["spinnerVerbs"]["mode"], "append")
+        self.install("claude", "--uninstall")
+        self.assertEqual(json.loads(self.claude.read_text()), {})
+
+    def test_codex_frequency_and_day_rollover(self):
+        from unskip_display import turn_tip
+        start = datetime(2027, 1, 1, 8)
+        with closing(sqlite3.connect(":memory:")) as db:
+            self.assertIsNone(turn_tip(db, start, "reminders-only"))
+            first = turn_tip(db, start, "immersive")
+            self.assertTrue(first)
+            self.assertIsNone(turn_tip(db, start + timedelta(minutes=119), "immersive"))
+            self.assertNotEqual(first, turn_tip(db, start + timedelta(hours=2), "immersive"))
+            self.assertTrue(turn_tip(db, start + timedelta(hours=4), "immersive"))
+            self.assertIsNone(turn_tip(db, start + timedelta(hours=6), "immersive"))
+            self.assertTrue(turn_tip(db, start + timedelta(days=1), "subtle"))
+            self.assertIsNone(turn_tip(db, start + timedelta(hours=28), "subtle"))
+
+    def test_codex_optional_tips_and_silence(self):
+        self.install("codex", "--mode", "subtle")
+        hook = self.hook(self.codex)
+        result = self.run_command(*hook, data=self.event)
+        self.assertEqual(list(json.loads(result.stdout)), ["systemMessage"])
+        self.assertNotIn("private task", result.stdout)
+        self.assertEqual(self.run_command(*hook, data=self.event).stdout, "")
+        self.install("codex", "--mode", "reminders-only")
+        self.assertEqual(self.run_command(*self.hook(self.codex), data=self.event).stdout, "")
+
+    def test_antigravity_status_and_shared_claim(self):
+        self.install("all", "--mode", "immersive")
+        home = Path(self.env["HOME"])
+        settings = home / ".gemini/antigravity-cli/settings.json"
+        self.assertTrue((home / ".gemini/config/skills/unskip/SKILL.md").is_file())
+        line = json.loads(settings.read_text())["statusLine"]
+        self.assertTrue(line["stack_with_default"])
+        command = shlex.split(line["command"])
+        busy = {"agent_state":"working", "conversation_id":"test"}
+        self.assertIn("Unskip", self.run_command(*command, data=busy).stdout)
+        self.run_command(*command[:-3], "add", "--at", "00:00", data="Check the oven")
+        idle = dict(busy, agent_state="idle")
+        notice = self.run_command(*command, data=idle).stdout
+        self.assertIn("Check the oven", notice)
+        self.assertEqual(self.run_command(*command, data=idle).stdout, notice)
+        self.assertEqual(self.run_command(*command, data=dict(idle, conversation_id="other")).stdout, "")
+        self.assertEqual(self.run_command(*self.hook(self.claude), data=self.event).stdout, "")
+        self.run_command(*command[:-3], "done", "1")
+        self.assertEqual(self.run_command(*command, data=idle).stdout, "")
+        self.install("antigravity", "--mode", "reminders-only")
+        quiet = shlex.split(json.loads(settings.read_text())["statusLine"]["command"])
+        self.assertEqual(self.run_command(*quiet, data=busy).stdout, "")
+        self.install("all", "--uninstall")
+        self.assertEqual(json.loads(settings.read_text()), {})
+
+    def test_antigravity_respects_an_existing_command(self):
+        path = Path(self.env["HOME"]) / ".gemini/antigravity-cli/settings.json"
+        path.parent.mkdir(parents=True)
+        original = {"statusLine":{"command":"custom"}}
+        path.write_text(json.dumps(original))
+        self.assertNotEqual(self.install("antigravity", check=False).returncode, 0)
+        self.assertEqual(json.loads(path.read_text()), original)
 
     def test_preserves_user_edits_inside_managed_skill(self):
         self.install("codex")

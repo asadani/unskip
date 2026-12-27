@@ -6,20 +6,41 @@ Unskip works without Obsidian, a vault, a memory plugin or an account. Standalon
 
 ## Install from this checkout
 
-For macOS with Python 3.11 or later, run one command from the repository root. Choose `claude`, `codex` or `both`.
+For macOS with Python 3.11 or later, run one command from the repository root. Choose `claude`, `codex`, `antigravity`, `both` (Claude and Codex) or `all` (all three).
 
 ```sh
 python install.py both
 ```
 
-Restart the client. Open `/hooks`, review the Unskip Stop command and approve it in clients that require trust. Codex skips untrusted hooks. The installer uses the Python interpreter that ran setup, so keep that interpreter available. It copies the skill and runtime into the user skills directory. Rerun the same command after updating the checkout.
+Restart the client. For Claude and Codex, open `/hooks`, review the Unskip Stop command and approve it in clients that require trust. Codex skips untrusted hooks. The installer uses the Python interpreter that ran setup, so keep that interpreter available. It copies the skill and runtime into the user skills directory. Rerun the same command after updating the checkout.
 
 | Client | Invoke | User files with default settings |
 | --- | --- | --- |
 | Claude Code | `/unskip` | `~/.claude/skills/unskip`, `~/.claude/settings.json` |
 | Codex CLI | `$unskip` | `~/.agents/skills/unskip`, `~/.codex/hooks.json` |
+| Antigravity CLI | `/unskip` | `~/.gemini/config/skills/unskip`, `~/.gemini/antigravity-cli/settings.json` |
 
-The installer adds one Stop handler per client. Claude also gets six playful phrases in its spinner rotation, including “Compiling good intentions”. Existing custom spinner lists take precedence. These phrases are generic and can appear at any time.
+## Display modes
+
+Run the installer again to switch. With no mode specified, upgrades retain the selected mode. Fresh installs default to subtle for Claude and Antigravity, and reminders only for Codex.
+
+```sh
+python install.py claude --mode immersive
+python install.py codex --mode subtle
+python install.py antigravity --mode immersive
+```
+
+| Mode | Claude Code | Codex CLI | Antigravity CLI |
+| --- | --- | --- | --- |
+| `subtle` | Adds phrases and tips to the rotation where no custom list exists | Up to one general tip per local day | Rotating phrases while working |
+| `immersive` | Replaces built-in spinner verbs and tips with Unskip content | Up to three general tips per day, at least two hours apart | Alternates phrases and tips while working |
+| `reminders-only` | Restores your original spinner settings | Due reminders only | No working text |
+
+All modes deliver eligible reminders. Static phrases and tips are generic. They never mention private plan data. The collection contains 36 spinner phrases and 24 tips. Switch to reminders only with `python install.py all --mode reminders-only` if all three clients are installed. Naming a client installs it if missing.
+
+- [Claude spinner settings](https://code.claude.com/docs/en/settings-reference#spinnerverbs) control rotation. Timing and visibility depend on Claude. Immersive mode enables tips and saves the previous settings for restoration. Restart Claude after changes.
+- [Codex Stop hooks](https://learn.chatgpt.com/docs/hooks) display messages as UI warnings. A due reminder takes precedence over a tip. Review changed commands in `/hooks` after changing modes. Codex controls its own spinner.
+- [Antigravity status lines](https://antigravity.google/docs/cli/statusline/) update on client events. Working text changes in 30-second slots. Reminders appear at the first eligible idle update with a conversation ID. Repeat updates in the same session retain the notice for up to two minutes or until logged. The installer keeps the built-in status line visible and stops if a custom command already occupies that slot. The [skill](https://antigravity.google/docs/skills/) uses the shared Antigravity skill folder. Status line delivery is CLI-specific.
 
 ## First conversation
 
@@ -61,7 +82,7 @@ The skill reviews intent and consequences during conversation. Local screening a
 python install.py both --uninstall
 ```
 
-Restart the clients. This removes the managed skills, hooks and unchanged Unskip spinner settings. Your local history stays available. The installer stops on unmanaged skills, locally modified skill files or unsupported settings formats. For an existing manually copied skill, move that directory aside before installing.
+Use `python install.py antigravity --uninstall` for Antigravity or `python install.py all --uninstall` for all three. Restart the clients. Removal restores managed display settings that have not been edited since installation. Your local history stays available. The installer stops on unmanaged skills, locally modified skill files or unsupported settings formats. For an existing manually copied skill, move that directory aside before installing.
 
 ## Standalone use
 
@@ -90,7 +111,7 @@ Run `python unskip.py review 1` to limit output to plan 1. Reviews draw from ten
 
 ## Verification
 
-A live Claude Code check returned the reminder as an informational event alongside a separate assistant answer. Codex event delivery has been tested with simulated input only. See [Codex hook trust](https://learn.chatgpt.com/docs/hooks) and the [product plan](docs/resolution-reminders.md). Use a separate `UNSKIP_HOME` directory for test data.
+A live Claude Code check returned the reminder as an informational event alongside a separate assistant answer. Codex Stop events and Antigravity status line updates have been tested with simulated input. Live visual rendering is unverified. See [Codex hook trust](https://learn.chatgpt.com/docs/hooks) and the [product plan](docs/resolution-reminders.md). Use a separate `UNSKIP_HOME` directory for test data.
 
 ```sh
 python -m unittest discover -s tests -v

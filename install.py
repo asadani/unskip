@@ -10,21 +10,18 @@ import shutil
 import sys
 import tempfile
 
+from unskip_display import MODES, SPINNERS, TIPS
+
 
 ROOT = Path(__file__).resolve().parent
-SPINNERS = [
-    "Negotiating with tomorrow",
-    "Debugging the snooze button",
-    "Compiling good intentions",
-    "Looking for January you",
-    "Refactoring excuses",
-    "Checking the human backlog",
-]
-RUNTIME = ("unskip.py", "unskip_rules.py", "unskip_messages.py", "unskip_web.py", "unskip_schedule.py", "unskip_safety.py")
+RUNTIME = ("unskip.py", "unskip_rules.py", "unskip_messages.py", "unskip_web.py", "unskip_schedule.py", "unskip_safety.py", "unskip_display.py")
 MARKER = ".unskip-install.json"
 
 
 def paths(client):
+    if client == "antigravity":
+        base = Path.home() / ".gemini"
+        return base / "config/skills/unskip", base / "antigravity-cli/settings.json"
     if client == "claude":
         base = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
         return base / "skills/unskip", base / "settings.json"
@@ -71,17 +68,53 @@ def write_settings(path, original, settings):
 def remove_entries(settings, record):
     hooks = settings.get("hooks", {})
     groups = hooks.get("Stop", [])
-    if record["hook"] in groups:
+    if record.get("hook") and record["hook"] in groups:
         groups.remove(record["hook"])
         if not groups and record["added_stop"]:
             del hooks["Stop"]
         if not hooks and record["added_hooks"]:
             del settings["hooks"]
-    if record["spinner"] and settings.get("spinnerVerbs") == record["spinner"]:
+    # Older releases recorded the installed spinner alone.
+    if record.get("spinner") and settings.get("spinnerVerbs") == record["spinner"]:
         del settings["spinnerVerbs"]
 
+    for key, change in record.get("display", {}).items():
+        if settings.get(key) == change["installed"]:
+            if "original" in change:
+                settings[key] = change["original"]
+            else:
+                del settings[key]
+        elif key in settings and key == "statusLine" and isinstance(settings[key], dict):
+            if settings[key].get("command") == change["installed"]["command"]:
+                raise ValueError("Custom status line edits detected. Remove the Unskip command before updating.")
 
-def configure(client, remove=False):
+
+def configure_display(client, settings, record, command):
+    mode = record["mode"]
+
+    def set_value(key, value):
+        change = {"installed": value}
+        if key in settings:
+            change["original"] = settings[key]
+        record["display"][key] = change
+        settings[key] = value
+
+    if client == "antigravity":
+        if "statusLine" in settings:
+            raise ValueError("Antigravity already has a custom status line. Save it and clear it before installing.")
+        set_value("statusLine", {"type": "command", "command": f"{command} statusline --mode {mode}",
+                                 "stack_with_default": True})
+    elif client == "claude" and mode != "reminders-only":
+        replace = mode == "immersive"
+        if replace or "spinnerVerbs" not in settings:
+            set_value("spinnerVerbs", {"mode": "replace" if replace else "append", "verbs": SPINNERS})
+        if replace or "spinnerTipsOverride" not in settings:
+            set_value("spinnerTipsOverride", {"label": "Unskip", "excludeDefault": replace, "tips": TIPS})
+        if replace:
+            set_value("spinnerTipsEnabled", True)
+
+
+def configure(client, remove=False, mode=None):
     target, path = paths(client)
     if not target.is_absolute() or not path.is_absolute():
         raise ValueError("Use absolute configuration directories.")
@@ -101,34 +134,43 @@ def configure(client, remove=False):
         if inventory(target) != previous["files"]:
             raise ValueError(f"Installed files have changed. Preserve your edits before replacing {target}.")
         remove_entries(settings, previous)
+        mode = mode or previous.get("mode")
 
     target.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=target.parent) as tmp, ExitStack() as rollback:
         staging = Path(tmp) / "new"
         if not remove:
             command = shlex.join([sys.executable, str(target / "scripts/unskip.py")])
-            hook = {"hooks": [{"type": "command", "command": command + " hook", "timeout": 3}]}
-            record = dict(settings=str(path), hook=hook, spinner=None,
-                          added_hooks="hooks" not in settings)
-            hooks = settings.setdefault("hooks", {})
-            if not isinstance(hooks, dict) or not isinstance(hooks.get("Stop", []), list):
-                raise ValueError(f"Unexpected hook format in {path}")
-            record["added_stop"] = "Stop" not in hooks
-            hooks.setdefault("Stop", []).append(hook)
-            if client == "claude" and "spinnerVerbs" not in settings:
-                record["spinner"] = {"mode": "append", "verbs": SPINNERS}
-                settings["spinnerVerbs"] = record["spinner"]
+            mode = mode or ("reminders-only" if client == "codex" else "subtle")
+            record = dict(settings=str(path), mode=mode, display={})
+            configure_display(client, settings, record, command)
+            if client != "antigravity":
+                handler = command + " hook"
+                if client == "codex" and mode != "reminders-only":
+                    handler += f" --mode {mode}"
+                hook = {"hooks": [{"type": "command", "command": handler, "timeout": 3}]}
+                record.update(hook=hook, added_hooks="hooks" not in settings)
+                hooks = settings.setdefault("hooks", {})
+                if not isinstance(hooks, dict) or not isinstance(hooks.get("Stop", []), list):
+                    raise ValueError(f"Unexpected hook format in {path}")
+                record["added_stop"] = "Stop" not in hooks
+                hooks.setdefault("Stop", []).append(hook)
 
             scripts = staging / "scripts"
-            scripts.mkdir(parents=True)
+            staging.mkdir(mode=0o700)
+            scripts.mkdir()
             for source in RUNTIME:
                 shutil.copyfile(ROOT / source, scripts / source)
             skill = ROOT / "skills/unskip"
             instructions = (skill / "SKILL.md").read_text()
             if client == "claude":
                 instructions = instructions.replace("---\n", "---\ndisable-model-invocation: true\n", 1)
-            else:
+            elif client == "codex":
                 shutil.copytree(skill / "agents", staging / "agents")
+            else:
+                instructions = instructions.replace(
+                    "A reminder appears at the first eligible agent turn after the chosen time.",
+                    "Antigravity CLI shows reminders on eligible idle status line updates.")
             instructions += f"\nFor this installation replace the unskip executable in examples with `{command}`.\n"
             (staging / "SKILL.md").write_text(instructions)
             record["files"] = inventory(staging)
@@ -147,20 +189,25 @@ def configure(client, remove=False):
     if remove:
         print(f"{client}: removed. Your local plans are retained.")
     else:
-        name = "/unskip" if client == "claude" else "$unskip"
-        print(f"{client}: restart, review the Stop command in /hooks and invoke {name}.")
-        if client == "claude" and not record["spinner"]:
-            print("Kept your custom spinner verbs. Unskip spinner phrases were skipped.")
+        name = "$unskip" if client == "codex" else "/unskip"
+        review = "review /hooks and " if client != "antigravity" else ""
+        print(f"{client} ({mode}): restart, {review}invoke {name}.")
+        if client == "claude" and mode == "subtle":
+            for key in ("spinnerVerbs", "spinnerTipsOverride"):
+                if key not in record["display"]:
+                    print(f"Kept your existing {key}.")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("client", choices=["claude", "codex", "both"])
-    parser.add_argument("--uninstall", action="store_true")
+    parser.add_argument("client", choices=["claude", "codex", "antigravity", "both", "all"])
+    options = parser.add_mutually_exclusive_group()
+    options.add_argument("--mode", choices=MODES, help="Set display mode, preserving it on future upgrades")
+    options.add_argument("--uninstall", action="store_true")
     args = parser.parse_args()
-    clients = ("claude", "codex") if args.client == "both" else (args.client,)
-    for client in clients:
+    bundles = {"both": ("claude", "codex"), "all": ("claude", "codex", "antigravity")}
+    for client in bundles.get(args.client, (args.client,)):
         try:
-            configure(client, args.uninstall)
+            configure(client, args.uninstall, args.mode)
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
             parser.error(f"{client}: {error}")
