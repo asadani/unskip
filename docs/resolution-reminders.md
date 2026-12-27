@@ -2,6 +2,10 @@
 
 Product exploration · 27 December 2026 · [Original resolution notes](why-resolutions-fail.md)
 
+## Current release scope
+
+Prioritize one-command skill installation, conversational planning and confirmation, local validation, turn-end reminders and playful Claude spinner verbs. Keep basic progress review and localhost setup. The current 100 entries are sufficient for this release. Defer the 500-message collection, analytics dashboard, heatmaps, daemon, desktop notifications, Rust rewrite, annual letters and mobile app. Later ideas below are exploratory.
+
 ## The product bet
 
 Someone who spends much of the day in a terminal already has a place to see a reminder. Can a short message at a natural pause help them keep a promise they would otherwise postpone?
@@ -75,7 +79,7 @@ The same rule can cover a household task. On Tuesday evenings, show “Bins out 
 
 ## Quotes and encouragement
 
-The MVP target is **500 curated messages** stored locally. The current collection has 90 daily messages and 10 review questions. Use the [starter library](resolution-messages.md) as an editorial reference when selecting the remaining 400. Include occasional sharp observations alongside practical prompts and encouragement. Keep three sources distinct in the editor and preview.
+The deferred target is **500 curated messages** stored locally. The current collection has 90 daily messages and 10 review questions. Use the [starter library](resolution-messages.md) as an editorial reference when selecting the remaining 400. Include occasional sharp observations alongside practical prompts and encouragement. Keep three sources distinct in the editor and preview.
 
 - **Published quotations** carry the exact wording, author, work, source link and reuse terms. Verify attribution and permission before distribution.
 - **Our own lines** include observations about behaviour, encouragement and practical prompts. Use the product voice and retain provenance internally.
@@ -115,13 +119,13 @@ For a target with an agreed even pace, report completed units, expected units to
 
 ## Keep coding sessions independent
 
-Default to a standalone local command and scheduled desktop reminders. A timer can wake a short-lived process, read the plan and exit. No agent registration is required in this mode. Store personal data outside repositories and agent instruction files.
+The installed Stop command checks the local plan, optionally returns a user-facing systemMessage and exits. The standalone terminal viewer works independently. Store personal data outside repositories and agent instruction files.
 
-For optional CLI events, a silent hook signals a local process that a turn ended. Discard the payload, never read transcripts, never return model context, and keep all personal output on a separate display surface. Fail quietly if unavailable. Keep status-line integration opt-in. Avoid in-thread warnings as the default.
+The standalone signal adapter remains available for a separate viewer. The installed integration uses a UI notice. Neither path should add model context or read transcripts.
 
 For optional conversational reviews, set Claude’s `disable-model-invocation: true` and Codex’s `allow_implicit_invocation: false`. An installed skill may still have discoverable metadata. Only share the requested resolution summary on explicit invocation. Offer a separate session for people who want the review kept outside coding history.
 
-Before release, test two concurrent coding sessions with a distinctive dummy goal. Verify that it appears once on the chosen surface and never in hook output, project files, unrelated transcripts or model inputs. Check that a failed reminder cannot interrupt the coding turn. Treat isolation as unverified until tested.
+Before release, test two concurrent coding sessions with a distinctive dummy goal. Verify that it appears once on the chosen surface and only in the intended UI output. Check project files, unrelated transcripts and model inputs for accidental disclosure. Check that a failed reminder cannot interrupt the coding turn. Treat isolation as unverified until tested.
 
 References include [Claude skills](https://code.claude.com/docs/en/skills), [Claude hooks](https://code.claude.com/docs/en/hooks), [Codex skills](https://learn.chatgpt.com/docs/build-skills) and [Codex hooks](https://learn.chatgpt.com/docs/hooks).
 

@@ -1,6 +1,8 @@
 """Local prototype for private reminders at agent turn boundaries."""
 
 import argparse
+import sys
+import json
 from contextlib import closing
 from datetime import date, datetime, timedelta
 import os
@@ -8,7 +10,9 @@ from pathlib import Path
 import sqlite3
 import time
 
-from unskip_rules import activate, assess, reminder, review_question, save_goals, validate_action
+from unskip_rules import (
+    activate, assess, check_text, reminder, review_question, save_goals, save_plan, validate_action,
+)
 
 
 def data_dir():
@@ -163,9 +167,64 @@ def review(db, today, plan_id=None):
     print("Unlogged days are unknown.")
 
 
+def handle_hook(folder):
+    """Emit a user-facing Stop notice. Every failure must let the turn finish."""
+    try:
+        event = json.load(sys.stdin)
+        if not isinstance(event, dict) or event.get("hook_event_name") != "Stop":
+            return
+        if event.get("agent_id") or event.get("stop_hook_active"):
+            return
+        path = folder / "plans.sqlite"
+        if not path.is_file():
+            return
+        with closing(sqlite3.connect(path, timeout=0.15)) as db:
+            row = claim(db, datetime.now())
+        if row:
+            print(json.dumps({"systemMessage": f"Unskip [{row[0]}] {row[1]}"}))
+    except (OSError, ValueError, sqlite3.Error, RecursionError):
+        return
+
+
+def conversation_plan(db, confirmed):
+    """Preview without saving, then activate only a confirmed plan."""
+    plan = json.load(sys.stdin)
+    fields = ("goal", "reason", "action", "fallback", "start")
+    if not isinstance(plan, dict) or set(plan) != set(fields):
+        raise ValueError("Expected goal, reason, action, fallback and start.")
+    if not all(isinstance(value, str) for value in plan.values()):
+        raise ValueError("Use text for every plan field.")
+    goal, reason, action, fallback, start = [plan[key].strip() for key in fields]
+    check_text(goal)
+    data = (reason, action, fallback, start)
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        existing = db.execute("""
+            SELECT p.id FROM resolutions r JOIN plans p ON p.id=r.plan
+            WHERE r.goal=? AND r.reason=? AND p.title=? AND r.fallback=? AND p.start=?
+        """, (goal, *data)).fetchone()
+        if existing:
+            print(f"Already active as #{existing[0]}.")
+            return
+        pending = db.execute("SELECT id FROM resolutions WHERE goal=? AND plan IS NULL", (goal,)).fetchone()
+        key = pending[0] if pending else db.execute(
+            "INSERT INTO resolutions(goal) VALUES (?)", (goal,)).lastrowid
+        _, warnings = assess(db, key, *data)
+        if confirmed:
+            number = save_plan(db, key, *data)
+            print(f"Activated daily commitment #{number}.")
+        else:
+            db.rollback()
+            print(json.dumps({"goal": goal, "reason": reason, "action": action,
+                              "fallback": fallback, "start": start, "checks": warnings}))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("hook", help="Handle an agent Stop event from stdin")
+    plan = commands.add_parser("plan", help="Preview an agent-supplied JSON plan from stdin")
+    plan.add_argument("--confirm", action="store_true", help="Save a reviewed plan")
     web = commands.add_parser("web", help="Open local browser onboarding")
     web.add_argument("--no-open", action="store_true")
     commands.add_parser("init", help="Save a resolution list and confirm one daily plan")
@@ -184,9 +243,17 @@ def main():
                         help="Check the clock independently of coding sessions")
     args = parser.parse_args()
     folder = data_dir()
+    if args.command == "hook":
+        handle_hook(folder)
+        return
     with closing(connect(folder)) as db, db:
         today = datetime.now().date().isoformat()
-        if args.command == "web":
+        if args.command == "plan":
+            try:
+                conversation_plan(db, args.confirm)
+            except ValueError as error:
+                parser.error(str(error))
+        elif args.command == "web":
             from unskip_web import serve
             serve(lambda: connect(folder), open_browser=not args.no_open)
         elif args.command == "init":

@@ -134,10 +134,15 @@ def activate(db, key, reason, action, fallback, start):
     with db:
         db.execute("BEGIN IMMEDIATE")
         assess(db, key, reason, action, fallback, start)
-        plan = db.execute("INSERT INTO plans(title,start) VALUES (?,?)", (action, start)).lastrowid
-        db.execute("""UPDATE resolutions SET plan=?, reason=?, fallback=?, created=?
-                      WHERE id=?""", (plan, reason, fallback, date.today().isoformat(), key))
-        return plan
+        return save_plan(db, key, reason, action, fallback, start)
+
+
+def save_plan(db, key, reason, action, fallback, start):
+    # The caller holds a write transaction and has validated the pending goal.
+    plan = db.execute("INSERT INTO plans(title,start) VALUES (?,?)", (action, start)).lastrowid
+    db.execute("""UPDATE resolutions SET plan=?, reason=?, fallback=?, created=?
+                  WHERE id=?""", (plan, reason, fallback, date.today().isoformat(), key))
+    return plan
 
 
 def reminder(db, plan, action, today):

@@ -111,7 +111,7 @@ def render(db, fields):
     if stage == "activate":
         plan = activate(db, key, *values)
         return page(4, f"""<small>Plan #{plan} · Saved locally</small><h1>Your plan is active.</h1>
-        <p>Run this in a separate terminal from the Unskip folder. Keep it open to see your reminder from {start} each day.</p>
+        <p>With the Unskip hook enabled, your next eligible coding turn from {start} can show the reminder. For standalone delivery, keep this running in a separate terminal from the Unskip folder.</p>
         <article><code>python unskip.py watch --scheduled</code></article>
         <p>Log a completion with <code>python unskip.py done {plan}</code>.</p>
         <p>You can close this tab and stop the setup server with Ctrl+C.</p>
