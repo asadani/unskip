@@ -1,0 +1,61 @@
+from datetime import date, datetime, timedelta
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+
+import unskip
+from unskip_rules import activate, assess, save_goals
+from unskip_web import render
+
+
+class SetupTests(unittest.TestCase):
+    def setUp(self):
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.db = unskip.connect(Path(folder.name))
+        self.addCleanup(self.db.close)
+        self.plan = dict(key="1", action="Read 10 pages", fallback="One page", start="18:00")
+        self.goals = dict(stage="list", goals="Read <books>\nWalk")
+
+    def test_review_edit_conflict_and_duplicate_activation(self):
+        for _ in range(2):
+            self.assertIn("Read &lt;books&gt;", render(self.db, self.goals))
+        with self.db:
+            self.db.execute("INSERT INTO plans(title,start) VALUES ('Walk','18:00')")
+        review = render(self.db, dict(self.plan, stage="review"))
+        self.assertIn("already have", review)
+        self.assertIn("Read 10 pages", render(self.db, dict(self.plan, stage="edit")))
+        self.assertIn("Your plan is active", render(self.db, dict(self.plan, stage="activate")))
+        with self.assertRaises(ValueError):
+            render(self.db, dict(self.plan, stage="activate"))
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM resolutions").fetchone()[0], 2)
+
+    def test_checks_run_even_if_preview_is_skipped(self):
+        render(self.db, self.goals)
+        for action in ("Read 25 hours", "One page", "Harass someone"):
+            result = render(self.db, dict(self.plan, action=action, stage="activate"))
+            self.assertIn('role="alert"', result)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM plans").fetchone()[0], 0)
+
+    def test_ambitious_goal_receives_feasibility_question(self):
+        save_goals(self.db, ["Walk around the world in a year"])
+        _, warnings = assess(self.db, 1, "", "Walk 1 km", "Walk 1 block", "10:00")
+        self.assertIn("110 km", warnings[0])
+
+    def test_context_and_cooldown(self):
+        save_goals(self.db, ["Read"])
+        plan = activate(self.db, 1, "", "Read 10 pages", "One page", "18:00")
+        start = datetime.combine(date.today(), datetime.min.time()).replace(hour=18)
+        self.assertIn("One page", unskip.claim(self.db, start)[1])
+        self.assertEqual(unskip.claim(self.db, start + timedelta(days=1))[1], "Read 10 pages")
+        for offset, state in enumerate(["partial", "skipped", "done", "done", "done", "done"], 1):
+            day = start + timedelta(days=offset)
+            with self.db:
+                self.db.execute("UPDATE days SET state=? WHERE plan=? AND day=?",
+                                (state, plan, day.date().isoformat()))
+            message = unskip.claim(self.db, day + timedelta(days=1))[1]
+            if state == "partial":
+                self.assertIn("smaller step", message)
+            if state == "skipped":
+                self.assertIn("One page", message)
+        self.assertEqual(message, "Read 10 pages")

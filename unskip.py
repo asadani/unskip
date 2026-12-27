@@ -8,6 +8,8 @@ from pathlib import Path
 import sqlite3
 import time
 
+from unskip_rules import activate, assess, reminder, save_goals, validate_action
+
 
 def data_dir():
     override = os.environ.get("UNSKIP_HOME")
@@ -24,6 +26,9 @@ def connect(folder):
         CREATE TABLE IF NOT EXISTS days (
             plan INTEGER, day TEXT, state TEXT NOT NULL,
             PRIMARY KEY (plan, day)
+        );
+        CREATE TABLE IF NOT EXISTS message_history (
+            message TEXT PRIMARY KEY, last_used TEXT NOT NULL
         );
         CREATE TABLE IF NOT EXISTS last_signal (
             id INTEGER PRIMARY KEY, stamp INTEGER NOT NULL
@@ -58,7 +63,7 @@ def claim(db, now, signal_stamp=None):
         """, (now.strftime("%H:%M"), day)).fetchone()
         if row:
             db.execute("INSERT INTO days VALUES (?, ?, 'shown')", (row[0], day))
-        return row
+            return row[0], reminder(db, row[0], row[1], now.date())
 
 
 def watch(db, folder, scheduled):
@@ -91,9 +96,8 @@ def onboard(db):
     print("What are your resolutions? Enter one per line, then a blank line.")
     goals = []
     while goal := ask("> ", optional=True):
-        goals.append((goal,))
-    with db:
-        db.executemany("INSERT INTO resolutions(goal) VALUES (?)", goals)
+        goals.append(goal)
+    save_goals(db, goals)
     pending = dict(db.execute("SELECT id, goal FROM resolutions WHERE plan IS NULL ORDER BY id"))
     if not pending:
         print("No pending resolutions.")
@@ -121,20 +125,13 @@ def onboard(db):
     if reason:
         print(f"Why: {reason}")
     print(f"Every day from {start}: {action}\nSmaller option: {fallback}")
-    conflicts = db.execute("SELECT COUNT(*) FROM plans WHERE start=?", (start,)).fetchone()[0]
-    if conflicts:
-        print(f"You already have {conflicts} commitment(s) at this time.")
+    _, warnings = assess(db, key, reason, action, fallback, start)
+    for warning in warnings:
+        print(warning)
     if ask("Is this realistic and safe for you and others? Activate [y/N] ", True).lower() not in ("yes", "y"):
         print("Goal saved for later. The proposed schedule was discarded.")
         return
-    with db:
-        db.execute("BEGIN IMMEDIATE")
-        if not db.execute("SELECT 1 FROM resolutions WHERE id=? AND plan IS NULL", (key,)).fetchone():
-            print("This resolution was already activated.")
-            return
-        plan = db.execute("INSERT INTO plans(title,start) VALUES (?,?)", (action, start)).lastrowid
-        db.execute("""UPDATE resolutions SET plan=?, reason=?, fallback=?, created=?
-                      WHERE id=?""", (plan, reason, fallback, date.today().isoformat(), key))
+    plan = activate(db, key, reason, action, fallback, start)
     print(f"Activated daily commitment #{plan}.")
 
 
@@ -161,6 +158,8 @@ def review(db, today):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    web = commands.add_parser("web", help="Open local browser onboarding")
+    web.add_argument("--no-open", action="store_true")
     commands.add_parser("init", help="Save a resolution list and confirm one daily plan")
     commands.add_parser("review", help="Review the last seven days")
     add = commands.add_parser("add", help="Create a daily reminder")
@@ -178,8 +177,14 @@ def main():
     folder = data_dir()
     with closing(connect(folder)) as db, db:
         today = datetime.now().date().isoformat()
-        if args.command == "init":
-            onboard(db)
+        if args.command == "web":
+            from unskip_web import serve
+            serve(lambda: connect(folder), open_browser=not args.no_open)
+        elif args.command == "init":
+            try:
+                onboard(db)
+            except ValueError as error:
+                parser.error(str(error))
         elif args.command == "review":
             review(db, date.today())
         elif args.command == "add":
@@ -190,6 +195,10 @@ def main():
             title = input("Daily commitment: ").strip()
             if not title or not title.isprintable():
                 parser.error("Enter a printable commitment")
+            try:
+                validate_action(title)
+            except ValueError as error:
+                parser.error(str(error))
             result = db.execute("INSERT INTO plans(title,start) VALUES (?,?)", (title, start))
             print(f"Added #{result.lastrowid} for {start} daily.")
         elif args.command == "status":
