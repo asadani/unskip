@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="1024" height="1024" role="img" aria-labelledby="title">
+  <title id="title">Unskip — fast forward into a checkmark</title>
+  <rect width="128" height="128" fill="#DAFA38"/>
+  <path fill="#0C0F0E" d="M16 30Q16 25 20 28L65 58Q69 61 65 64L20 94Q16 97 16 92Z"/>
+  <path fill="#0C0F0E" d="M37 91L53 80L65 88L97 31Q99 27 104 27H118L75 101Q72 106 66 104Z"/>
+</svg>
