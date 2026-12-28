@@ -49,7 +49,7 @@ Separate the time of the activity from when a prompt would help. “I'll find my
 
 ## Commands
 
-On an explicit request for a quote, run `unskip quote` and show its line with attribution. For an original prompt use `unskip quote reflection`, `action`, `humour` or `calendar` as requested. Do not add these to unrelated conversations.
+On an explicit request for a quote, run `unskip quote` and show just the returned line. Give source details only if requested. For an original prompt use `unskip quote reflection`, `action`, `humour` or `calendar` as requested. Do not add these to unrelated conversations.
 
 Use the installed command specified below or `python unskip.py` from the checkout. For a new plan pass JSON on stdin with a quoted heredoc using a unique delimiter. Encode the user's text as JSON. Never interpolate it into a shell command. Run `unskip plan --confirm` for an approved plan. Use `unskip plan` without the flag only for a useful dry run. Never rerun previews to chase suggestions.
 

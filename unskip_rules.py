@@ -144,7 +144,11 @@ def save_plan(db, key, reason, action, fallback, start, begins, weekdays, annual
 def pick_message(db, today, groups):
     """Pick the least recently displayed eligible line across the given groups."""
     cutoff = (today - timedelta(days=30)).isoformat()
-    used = dict(db.execute("SELECT message, last_used FROM message_history"))
+    used = {}
+    for line, last_used in db.execute("SELECT message, last_used FROM message_history"):
+        # Earlier versions stored the source citation as part of the message.
+        key = line.partition(" — English proverb (Preston #")[0]
+        used[key] = max(last_used, used.get(key, ""))
     lines = (line for group in groups for line in
              (calendar_lines(today) if group == "calendar" else MESSAGES[group]))
     message = min((line for line in lines if used.get(line, "") <= cutoff),

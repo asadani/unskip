@@ -101,7 +101,7 @@ class InstallationTests(unittest.TestCase):
                       (self.skill / "agents/openai.yaml").read_text())
         claude, codex = self.hook(self.claude), self.hook(self.codex)
         cli = claude[:-1]
-        self.assertIn("Preston #", self.run_command(*cli, "quote").stdout)
+        self.assertEqual(self.run_command(*cli, "quote").stdout.strip(), "“Step by step the ladder is climbed.”")
         self.assertIn("Read 10 pages", self.run_command(*cli, "plan", data=self.plan).stdout)
         self.assertIn("0 commitments", self.run_command(*cli, "status").stdout)
         self.run_command(*cli, "plan", "--confirm", data=self.plan)

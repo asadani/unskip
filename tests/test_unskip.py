@@ -81,7 +81,7 @@ class ReminderTests(unittest.TestCase):
 
     def test_quotes_without_plans(self):
         first = self.cli("quote")
-        self.assertIn("English proverb (Preston #", first)
+        self.assertEqual(first.strip(), "“Step by step the ladder is climbed.”")
         self.assertNotEqual(first, self.cli("quote"))
         self.assertNotIn("Preston", self.cli("quote", "humour"))
 

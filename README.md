@@ -138,7 +138,7 @@ python unskip.py quote humour
 python unskip.py quote calendar
 ```
 
-The 500 local messages include 75 English proverbs verified against [Thomas Preston’s numbered collection](https://www.gutenberg.org/ebooks/39281), 100 reflections, 75 prompts to begin, 75 recovery messages, 75 about momentum, 50 humorous lines and 50 calendar prompts. Preston compiled the sayings. The numbers in the attribution identify entries. The separate spinner lists and ten review questions are outside this count.
+Unskip has 500 contextual messages, including 75 traditional English proverbs. See [Credits](CREDITS.md) for sources.
 
 Scheduled resolution reminders show the smaller option on the start date. Later reminders use recent outcomes, gaps in logging and the local calendar. A skip logged yesterday brings back the smaller option. Missing logs never count as skips. Calendar prompts cover January, midyear, December, month openings and Mondays. On other days the calendar command may have no matching line.
 

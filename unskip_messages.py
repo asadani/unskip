@@ -457,9 +457,7 @@ What would make this week a little easier to finish?
 Pick one useful experiment for the next seven days.
 What is one thing future you could thank you for by Sunday?""".splitlines())
 
-MESSAGES["proverb"] = tuple(
-    f"“{line}” — English proverb (Preston #{entry})" for entry, line in PROVERBS.items()
-)
+MESSAGES["proverb"] = tuple(f"“{line}”" for line in PROVERBS.values())
 
 
 def calendar_lines(today):

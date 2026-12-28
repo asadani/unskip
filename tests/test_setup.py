@@ -94,6 +94,14 @@ class SetupTests(unittest.TestCase):
             self.assertIn(MESSAGES["returning"][0], reminder(self.db, plan, "Read", date(2027, 3, 17)))
             self.assertEqual(self.db.execute("SELECT count(*) FROM days").fetchone()[0], 3)
 
+    def test_proverb_cooldown_survives_removal_of_citations(self):
+        from unskip_rules import pick_message
+        today = date(2027, 3, 5)
+        old = "“Step by step the ladder is climbed.” — English proverb (Preston #1525)"
+        with self.db:
+            self.db.execute("INSERT INTO message_history VALUES (?, ?)", (old, today.isoformat()))
+            self.assertEqual(pick_message(self.db, today, ["proverb"]), "“Enough is as good as a feast.”")
+
     def test_proverb_delivery_and_shared_cooldown(self):
         from unskip_rules import reminder
         save_goals(self.db, ["Read", "Draw"])
@@ -103,7 +111,7 @@ class SetupTests(unittest.TestCase):
             self.db.executemany("INSERT INTO days VALUES (?, '2027-03-04', 'done')", [(1,), (2,)])
             for key in (1, 2):
                 text = reminder(self.db, key, "Practise", date(2027, 3, 5))
-                self.assertIn(MESSAGES["proverb"][key-1], text)
+                self.assertEqual(text, "Practise · " + MESSAGES["proverb"][key-1])
 
     def test_time_budget_and_pace(self):
         save_goals(self.db, ["Read 200 pages in 2 weeks"])
