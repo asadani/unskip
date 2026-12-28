@@ -1,2 +1,2 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="200" height="200" viewBox="0 0 200 200" role="img" aria-label="Unskip">
-<g fill="#101111"><circle cx="100" cy="100" r="97" fill="#101111"/><g fill="#DAFA38"><g transform="translate(44 55) scale(0.9)"><path fill-rule="evenodd" d="M0 0H14L66 36V0H89V100H66V64L14 100H0Z M14 26V74L50 50Z"/><path d="M101 0H125V100H101Z"/></g></g></g></svg>
+<g fill="#101111"><circle cx="100" cy="100" r="97" fill="#101111"/><g fill="#ffffff"><g transform="translate(44 55) scale(0.9)"><path fill="#C6BBFF" d="M0 0H14V100H0Z"/><path fill="#9276FF" d="M14 0L66 36V0H89V100H66V64L14 100V74L50 50L14 26Z"/><path fill="#C6BBFF" d="M101 0H125V100H101Z"/></g></g></g></svg>
