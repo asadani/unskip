@@ -1,6 +1,8 @@
-# ![Unskip — You shipped the code. Did you take the walk?](docs/media/unskip-banner.png)
+# ![Unskip — Life gets busy. Unskip your resolutions.](docs/media/unskip-banner.png)
 
-**Unskip brings personal reminders into Claude Code, Codex CLI and Antigravity CLI.** Pick a time and a smaller step for busy days. When your coding agent finishes a turn, you can get a nudge right in the terminal.
+**You didn’t give up on your resolutions. One busy week just turned into three.**
+
+Unskip helps you keep your resolutions by bringing them back into view at a natural break in your work. When Claude Code, Codex CLI or Antigravity CLI finishes a turn, you can get a reminder and a smaller step for busy days. Writing a book? On a packed day, one paragraph still counts.
 
 [Install Unskip](#install-from-this-checkout) · [Use without an agent](#standalone-use) · [Watch the 20-second demo (MP4)](docs/media/unskip-demo.mp4)
 
