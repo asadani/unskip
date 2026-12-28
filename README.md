@@ -74,6 +74,26 @@ Reminder days control notices only. You can log a visit on any day from the agre
 
 For annual targets, December defaults to January 1 of the coming year. Otherwise January 1 of the current year applies. You can start today or choose a different date. A January 5 signup can record actual January 1–4 progress. Blank days stay unknown. Future commitments are upcoming and have no score until they start. Changing the reminder clock leaves the tracking date intact. The terminal shows a colour year banner on compatible displays. Set `NO_COLOR=1` for plain text. Dictation uses your device's voice input.
 
+## Counting independent activities
+
+For one gym visit **and** one yoga session each week, tell the skill to count them separately. Both can earn credit on the same day. For one session of **either**, keep the usual day count. Choose separate plans for different reminder schedules.
+
+Use `python unskip.py init --activities 'Gym=52,Yoga=52'` or the optional activities field in browser setup. The skill accepts `"activities":"Gym=52,Yoga=52"` in plan JSON. Leave the single annual target blank. Each activity has its own target of 1–366 completed days per calendar year. These are annual totals, without weekly quotas.
+
+For an **existing** plan, check its ID first. The following example assumes plan 1 has a 104-day target and no activity names yet.
+
+```sh
+python unskip.py status
+python unskip.py activities 1 'Gym=52,Yoga=52'
+python unskip.py done 1 Gym Yoga
+python unskip.py review 1
+python unskip.py undo 1 Yoga
+```
+
+Each name counts once per local day. Repeating a log updates that activity only. Partial sessions and skips appear in the weekly review without increasing the annual count. Extra sessions in one activity cannot cover another. The plan retains a single reminder and schedule.
+
+When converting a plan, targets must add up to its existing annual goal. Earlier completed days remain separate and unnamed. Dates with old outcomes are protected from reassignment. To revise targets, repeat the activities command with the same names and new numbers. Choose names without commas or equal signs.
+
 ## Vague and mixed wish lists
 
 Start with a rough idea in your own words. The skill looks for shared effort, meaningful ambiguity, and a small step you can control. It asks about the missing detail that would most affect the decision. If an outcome depends on an external organisation, it should establish which route you mean before explaining requirements.

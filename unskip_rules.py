@@ -2,6 +2,7 @@
 from datetime import date, timedelta
 import re
 
+import unskip_activities as activities
 from unskip_safety import allowed, screen
 from unskip_schedule import normalize, store_schedule
 from unskip_messages import MESSAGES, REVIEW, calendar_lines
@@ -126,11 +127,13 @@ def assess(db, key, reason, action, fallback, start, begins="", weekdays="daily"
     return goal, warnings
 
 
-def activate(db, key, reason, action, fallback, start, begins="", weekdays="daily", annual=""):
+def activate(db, key, reason, action, fallback, start, begins="", weekdays="daily", annual="", *, targets=None):
     with db:
         db.execute("BEGIN IMMEDIATE")
         assess(db, key, reason, action, fallback, start, begins, weekdays, annual)
-        return save_plan(db, key, reason, action, fallback, start, begins, weekdays, annual)
+        plan = save_plan(db, key, reason, action, fallback, start, begins, weekdays, annual)
+        activities.attach(db, plan, targets)
+        return plan
 
 
 def save_plan(db, key, reason, action, fallback, start, begins, weekdays, annual):

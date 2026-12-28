@@ -59,6 +59,12 @@ Use the installed command specified below or `python unskip.py` from the checkou
 
 Only goal and action are required. Optional string fields: reason, fallback, start (local HH:MM, blank for tracking), begins (YYYY-MM-DD), weekdays (daily or mon,wed,fri), annual (completed days per calendar year). For a New Year's list or annual target, use January 1 of the chosen year, even on January 5. In December, if the start is unclear, fold one choice for the entire list into confirmation: “Start January 1 or today?” Preserve explicit exceptions like April or today. Pass the agreed begins date for each plan. Ordinary nonannual goals start today by default. Never infer missed days. Future plans are upcoming, with no progress score or logging yet. A quiet plan gets no alerts, including quotes. For a requested review use the recorded totals and offer at most one relevant reflection. A single weekday gives a weekly reminder. A future start with no time stays silent.
 
+### Independent activities
+
+When each activity has its own target and both share timing, put them in one plan with an optional string field like `"activities":"Piano=52,Voice=52"`. Use the agreed annual targets and omit `annual`. Preserve a shared day count for alternatives or a single combined routine. If ambiguous, ask whether doing both on one day should count twice. Separate schedules need separate plans.
+
+For an existing plan, only after a clear request, use `unskip activities ID 'Piano=52,Voice=52'`. Keep the original total and leave past unassigned days separate. For a named outcome use `unskip done ID Piano Voice`, `unskip partial ID Voice`, `unskip skip ID Voice` or `unskip undo ID Voice`. Pass each activity name as a safely shell-quoted literal. Never infer a second completion or guess a name from a generic “done”. Report per-activity totals. Extra sessions in one cannot fill the other's target.
+
 For a requested change use `unskip schedule ID --at 18:00 --days mon,tue,thu,sat --from YYYY-MM-DD --annual 200` or `unskip schedule ID --quiet`. Use real validated values. Omitted days keep the existing cadence. Preserve the existing cadence and start date when changing only the clock. Never change a schedule without authorization.
 
 For all plans use `unskip status` only when requested. For one numeric ID use `unskip review ID`. The selected summary enters the conversation. Distinguish completed, partial, skipped and unknown days. Only record an explicit outcome with `unskip done ID`, `unskip partial ID` or `unskip skip ID`. Never guess an ID.

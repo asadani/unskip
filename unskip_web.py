@@ -2,6 +2,8 @@
 from contextlib import closing
 from html import escape
 from datetime import date
+import shlex
+import unskip_activities as activities
 from unskip_schedule import planning_year, describe, normalize
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import secrets
@@ -101,9 +103,11 @@ def render(db, fields):
     values[2] = values[2] or "Resume when it fits."
     values[5] = values[5] or "daily"
     reason, action, fallback, start, begins, weekdays, annual = map(escape, values)
+    spec = fields.get("activities", "").strip()
     error = ""
     if stage in ("review", "activate"):
         try:
+            targets, values[4], values[6] = activities.prepare(spec, values[4], values[6])
             goal, warnings = assess(db, key, *values)
         except ValueError as exc:
             error = f'<div class="notice" role="alert">{escape(str(exc))}</div>'
@@ -120,21 +124,27 @@ def render(db, fields):
         <details><summary>Choose days or set an annual target</summary>
         <label>Reminder days (daily or mon,wed,fri)<input name="weekdays" value="{weekdays}"></label>
         <label>Completed days per year<input type="number" min="1" max="366" name="annual" value="{annual}"></label>
+        <label>Or count activities separately per year<input name="activities" value="{escape(spec)}"
+            placeholder="Gym=52, Yoga=52"></label>
         </details>
         <footer><a href="/">Add more goals</a><button name="stage" value="review">Review plan →</button></footer></form>""")
     timing = normalize(*values[3:])
     schedule = escape(describe(start, *timing))
+    if targets:
+        schedule += " · " + escape(activities.label(targets))
     if stage == "activate":
-        plan = activate(db, key, *values)
+        plan = activate(db, key, *values, targets=targets)
+        example = " " + escape(shlex.quote(next(iter(targets)))) if targets else ""
         heading = "Your plan is upcoming." if timing[0] > date.today().isoformat() else "Your plan is active."
         return page(4, f"""<small>Plan #{plan} · Saved locally</small><h1>{heading}</h1>
         <article>{schedule}</article>
         {'<p>Reminders appear at an eligible coding break or in the standalone viewer.</p>' if start else '<p>Saved without reminders. Log progress from the start date.</p>'}
-        <p>Log a completion with <code>python unskip.py done {plan}</code>.</p>
+        <p>Log a completion with <code>python unskip.py done {plan}{example}</code>.</p>
         <p>You can close this tab and stop the setup server with Ctrl+C.</p>
         <a href="/">Choose another resolution</a>""")
     hidden = "".join(f'<input type="hidden" name="{name}" value="{escape(value)}">'
                      for name, value in zip(names, values))
+    hidden += f'<input type="hidden" name="activities" value="{escape(spec)}">'
     notes = "".join(f'<div class="notice">{escape(text)}</div>' for text in warnings)
     why = f"<p>{reason}</p>" if reason else ""
     return page(3, f"""<small>Confirm your commitment</small><h1>Does this fit your day?</h1>
