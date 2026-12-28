@@ -175,3 +175,7 @@ A live Claude Code check returned the reminder as an informational event alongsi
 ```sh
 python -m unittest discover -s tests -v
 ```
+
+## License
+
+[MIT](LICENSE). See [Credits](CREDITS.md) for the sources of the proverbs and artwork.
