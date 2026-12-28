@@ -1,8 +1,12 @@
-# Unskip
+# ![Unskip — You shipped the code. Did you take the walk?](docs/media/unskip-banner.png)
 
-Track personal commitments in your terminal. Choose a smaller step for difficult days, log progress quietly or get a reminder at a coding break.
+**Unskip brings personal reminders into Claude Code, Codex CLI and Antigravity CLI.** Pick a time and a smaller step for busy days. When your coding agent finishes a turn, you can get a nudge right in the terminal.
 
-Unskip works without Obsidian, a vault, a memory plugin or an account. Standalone setup uses Python 3.11+ and its standard library. Plans and logs go to `~/.unskip/plans.sqlite` by default. Use `UNSKIP_HOME` to choose another local folder. An agent's own conversation history, memory settings and external hooks are controlled by that agent. Use standalone setup to keep the plan out of an agent conversation.
+[Install Unskip](#install-from-this-checkout) · [Use without an agent](#standalone-use) · [Watch the 20-second demo (MP4)](docs/media/unskip-demo.mp4)
+
+[![Unskip demo. A developer schedules a 6 pm walk. After the tests pass, Unskip offers a 20-minute walk or a five-minute fallback. The developer logs the shorter walk as partial.](docs/media/unskip-demo.gif)](docs/media/unskip-demo.mp4)
+
+*Illustrated Claude Code session using real Unskip output and a fictional plan. The clock is accelerated. Your terminal’s styling may differ.*
 
 ## Install from this checkout
 
@@ -110,7 +114,7 @@ Use `python install.py antigravity --uninstall` for Antigravity or `python insta
 
 ## Standalone use
 
-Choose terminal or browser setup. Neither requires an agent integration.
+Unskip works without Obsidian, a vault, a memory plugin or an account. Standalone setup uses Python 3.11+ and its standard library. Plans and logs go to `~/.unskip/plans.sqlite` by default. Use `UNSKIP_HOME` to choose another local folder. An agent's own conversation history, memory settings and external hooks are controlled by that agent. Use standalone setup to keep the plan out of an agent conversation.
 
 Run `python unskip.py web` to open the browser on a temporary loopback port. Use `--no-open` to print the address instead. Stop setup with Ctrl+C when finished. The browser handles setup only.
 
