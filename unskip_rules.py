@@ -1,4 +1,4 @@
-"""Local checks and message selection shared by the two setup interfaces."""
+"""Shared plan validation, storage and contextual reminder selection."""
 from datetime import date, timedelta
 import re
 
@@ -82,15 +82,11 @@ def review_question(today, full, partial, skipped, count):
     return REVIEW[topics[today.toordinal() // 7 % len(topics)]]
 
 
-def validate_action(*fields, daily=True):
-    screen(*fields)
-    if not daily:
-        return
-    for field in fields:
-        text = " ".join(field.casefold().split())
-        minutes = duration(text)
-        if minutes is not None and not 0 < minutes < 1440:
-            raise ValueError("Choose a daily action longer than zero and shorter than 24 hours.")
+def validate_action(action):
+    screen(action)
+    minutes = duration(" ".join(action.casefold().split()))
+    if minutes is not None and not 0 < minutes < 1440:
+        raise ValueError("Choose a daily action longer than zero and shorter than 24 hours.")
 
 
 def assess(db, key, reason, action, fallback, start, begins="", weekdays="daily", annual=""):
@@ -101,7 +97,7 @@ def assess(db, key, reason, action, fallback, start, begins="", weekdays="daily"
     check_text(reason, optional=True)
     check_text(action)
     check_text(fallback)
-    validate_action(goal, reason, daily=False)
+    screen(goal, reason)
     for step in (action, fallback):
         validate_action(step)
     if action.casefold() == fallback.casefold():
@@ -131,17 +127,17 @@ def activate(db, key, reason, action, fallback, start, begins="", weekdays="dail
     with db:
         db.execute("BEGIN IMMEDIATE")
         assess(db, key, reason, action, fallback, start, begins, weekdays, annual)
-        plan = save_plan(db, key, reason, action, fallback, start, begins, weekdays, annual)
-        activities.attach(db, plan, targets)
-        return plan
+        return save_plan(db, key, reason, action, fallback, start, begins, weekdays, annual,
+                         targets=targets)
 
 
-def save_plan(db, key, reason, action, fallback, start, begins, weekdays, annual):
+def save_plan(db, key, reason, action, fallback, start, begins, weekdays, annual, *, targets=None):
     # The caller holds a write transaction and has validated the pending goal.
     plan = db.execute("INSERT INTO plans(title,start) VALUES (?,?)", (action, start)).lastrowid
     db.execute("""UPDATE resolutions SET plan=?, reason=?, fallback=?, created=?
                   WHERE id=?""", (plan, reason, fallback, date.today().isoformat(), key))
     store_schedule(db, plan, normalize(start, begins, weekdays, annual))
+    activities.attach(db, plan, targets)
     return plan
 
 

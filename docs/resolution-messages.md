@@ -1,6 +1,6 @@
-# Unskip • Starter message library
+# Unskip • Original message drafts
 
-These are proposed messages for the [resolution companion](resolution-reminders.md). The first six lines come from the conversation behind this project. The remaining lines are original drafts for the product, including an adaptation of the original encouragement. The collection is ready for editorial review.
+These are proposed messages for the [resolution companion](resolution-reminders.md). The first six lines come from the conversation behind this project. The remaining lines are original drafts for the product, including an adaptation of the original encouragement. The live catalog is in [unskip_messages.py](../unskip_messages.py) and [unskip_proverbs.py](../unskip_proverbs.py). Some drafts here describe possible future features.
 
 ## From the original conversation
 

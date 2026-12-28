@@ -53,6 +53,8 @@ def store_schedule(db, key, schedule):
     db.execute("INSERT OR REPLACE INTO schedules VALUES (?,?,?,?)", (key, *schedule))
     now = datetime.now()
     clock = db.execute("SELECT start FROM plans WHERE id=?", (key,)).fetchone()[0]
+    # A cached status line must disappear when the user changes this schedule.
+    db.execute("DELETE FROM status_notice WHERE plan=?", (key,))
     db.execute("DELETE FROM deferred_alerts WHERE plan=?", (key,))
     if clock and clock <= now.strftime("%H:%M"):
         db.execute("INSERT INTO deferred_alerts VALUES (?,?)", (key, now.date().isoformat()))

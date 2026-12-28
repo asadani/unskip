@@ -1,4 +1,4 @@
-"""Local prototype for private reminders at agent turn boundaries."""
+"""Track commitments locally and show reminders at coding breaks."""
 
 import argparse
 import sys
@@ -39,6 +39,9 @@ def connect(folder, timeout=5):
         CREATE TABLE IF NOT EXISTS message_history (
             message TEXT PRIMARY KEY, last_used TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS status_notice (
+            session TEXT PRIMARY KEY, plan INTEGER, expires REAL, message TEXT
+        );
         CREATE TABLE IF NOT EXISTS last_signal (
             id INTEGER PRIMARY KEY, stamp INTEGER NOT NULL
         );
@@ -60,9 +63,6 @@ def claim(db, now, signal_stamp=None, *, viewer=None):
         if viewer:
             # Status commands are polled repeatedly. Keep the notice visible in
             # the claiming session only, until logged or the display interval ends.
-            db.execute("""CREATE TABLE IF NOT EXISTS status_notice (
-                session TEXT PRIMARY KEY, plan INTEGER, expires REAL, message TEXT
-            )""")
             db.execute("DELETE FROM status_notice WHERE expires<=?", (now.timestamp(),))
             current = db.execute("""
                 SELECT n.plan, n.message FROM status_notice n
@@ -192,6 +192,7 @@ def review(db, today, plan_id=None):
     since = (today - timedelta(days=6)).isoformat()
     rows = db.execute("""
         SELECT p.id, p.title, r.goal, r.fallback, r.created, r.reason,
+               p.start, s.begins, s.weekdays, s.annual,
                COUNT(CASE WHEN d.state='done' THEN 1 END),
                COUNT(CASE WHEN d.state='partial' THEN 1 END),
                COUNT(CASE WHEN d.state='skipped' THEN 1 END)
@@ -205,16 +206,15 @@ def review(db, today, plan_id=None):
     if not rows:
         print("No matching plans.")
         return
-    for key, title, goal, fallback, created, reason, full, partial, skipped in rows:
+    for (key, title, goal, fallback, created, reason, start, begins, weekdays, annual,
+         full, partial, skipped) in rows:
         if not allowed(title, goal or "", reason or "", fallback or ""):
             print(f"[{key}] Plan needs safety review. Reminders suppressed.")
             continue
         print(f"[{key}] {goal or title}")
-        schedule = db.execute("""SELECT start, begins, weekdays, annual FROM plans
-                                LEFT JOIN schedules ON plan=id WHERE id=?""", (key,)).fetchone()
         targets = activities.read(db, key)
-        print(f"  {describe(*schedule)}")
-        begins = schedule[1] or created or ""
+        print(f"  {describe(start, begins, weekdays, annual)}")
+        begins = begins or created or ""
         if begins > today.isoformat():
             if targets:
                 print("  " + activities.label(targets))
@@ -222,12 +222,12 @@ def review(db, today, plan_id=None):
             continue
         if targets:
             full, partial, skipped = activities.review(db, key, targets, begins, today, since)
-        elif schedule[3]:
+        elif annual:
             year = today.year
             logged = db.execute("""SELECT COUNT(*) FROM days WHERE plan=? AND state='done'
                                    AND day BETWEEN ? AND ?""",
                                 (key, max(begins, f"{year}-01-01"), today.isoformat())).fetchone()[0]
-            print(f"  {year} · {logged}/{schedule[3]} completed days")
+            print(f"  {year} · {logged}/{annual} completed days")
         if created:
             print(f"  Since {begins} · {title} · Smaller option: {fallback}")
         window = f"From {begins}" if begins > since else "Last 7 days"
@@ -281,8 +281,7 @@ def statusline(folder, mode):
         path = folder / "plans.sqlite"
         if not path.is_file():
             return
-        with closing(sqlite3.connect(path, timeout=0.15)) as db:
-            db.execute(SCHEMA)
+        with closing(connect(folder, timeout=0.15)) as db:
             row = claim(db, now, viewer=session)
         if row:
             print(f"Unskip [{row[0]}] {row[1]}")
@@ -323,8 +322,7 @@ def conversation_plan(db, confirmed):
             "INSERT INTO resolutions(goal) VALUES (?)", (goal,)).lastrowid
         _, warnings = assess(db, key, *data)
         if confirmed:
-            number = save_plan(db, key, *data)
-            activities.attach(db, number, targets)
+            number = save_plan(db, key, *data, targets=targets)
             details = f" · {activities.label(targets)}" if targets else ""
             print(f"Saved commitment #{number}. {describe(start, *schedule)}{details}")
         else:
@@ -333,13 +331,13 @@ def conversation_plan(db, confirmed):
                               "fallback": fallback, "schedule": describe(start, *schedule), "checks": warnings, "activities": targets}))
 
 
-def main():
+def build_parser():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     quote = commands.add_parser("quote", help="Show one local quote or prompt")
     quote.add_argument("style", nargs="?", default="proverb",
                        choices=("proverb", "reflection", "action", "humour", "calendar"))
-    commands.add_parser("welcome", help="Show this planning year and opening question")
+    commands.add_parser("welcome", help="Show the planning year and local date")
     group = commands.add_parser("activities", help="Set independent annual activity targets")
     group.add_argument("id", type=int)
     group.add_argument("targets", help="Comma-separated activity=target pairs")
@@ -361,20 +359,26 @@ def main():
     web.add_argument("--no-open", action="store_true")
     init = commands.add_parser("init", help="Save a resolution list and confirm one plan")
     init.add_argument("--activities", default="", help="Comma-separated activity=target pairs")
-    report = commands.add_parser("review", help="Review the last seven days")
+    report = commands.add_parser("review", help="Review recent activity and annual targets")
     report.add_argument("id", nargs="?", type=int, help="Limit the report to this plan")
     add = commands.add_parser("add", help="Create a daily reminder")
     add.add_argument("--at", required=True, metavar="HH:MM")
     commands.add_parser("status", help="Show today's plan")
     outcomes = {"done": "done", "partial": "partial", "skip": "skipped", "undo": "unrecorded"}
-    for command in outcomes:
-        entry = commands.add_parser(command, help=f"Set a day's outcome to {outcomes[command]}")
+    for command, state in outcomes.items():
+        entry = commands.add_parser(command, help=f"Set a day's outcome to {state}")
+        entry.set_defaults(outcome=state)
         entry.add_argument("id", type=int)
         entry.add_argument("activities", nargs="*", help="Activity names for a combined plan")
         entry.add_argument("--date", type=date.fromisoformat, default=date.today())
     viewer = commands.add_parser("watch", help="Show reminders in this terminal")
     viewer.add_argument("--scheduled", action="store_true",
                         help="Check the clock independently of coding sessions")
+    return parser
+
+
+def main():
+    parser = build_parser()
     args = parser.parse_args()
     if args.command == "welcome":
         today = date.today()
@@ -388,7 +392,7 @@ def main():
         statusline(folder, args.mode)
         return
     with closing(connect(folder)) as db, db:
-        today = datetime.now().date().isoformat()
+        today = date.today().isoformat()
         if args.command == "quote":
             db.execute("BEGIN IMMEDIATE")
             print(pick_message(db, date.fromisoformat(today), [args.style])
@@ -463,13 +467,15 @@ def main():
             for key, start, title, state, begins, weekdays, annual in rows:
                 targets = activities.read(db, key)
                 if begins and begins > today:
-                    state = "upcoming"
+                    detail = "(upcoming)"
                     if targets:
-                        state += " · " + activities.label(targets)
+                        detail += " · " + activities.label(targets)
                 elif targets:
-                    state = activities.status(db, key, today, targets)
-                print(f"[{key}] {describe(start, begins, weekdays, annual)}  {title}  ({state})")
-        elif args.command in outcomes:
+                    detail = activities.status(db, key, today, targets)
+                else:
+                    detail = f"({state})"
+                print(f"[{key}] {describe(start, begins, weekdays, annual)}  {title}  {detail}")
+        elif hasattr(args, "outcome"):
             db.execute("BEGIN IMMEDIATE")
             row = db.execute("""SELECT COALESCE(s.begins,r.created), title, goal, reason, fallback
                                 FROM plans p LEFT JOIN resolutions r ON p.id=r.plan
@@ -483,7 +489,7 @@ def main():
                 parser.error(f"Tracking starts on {row[0]}. No entry saved.")
             if day > today:
                 parser.error("Choose a date within the active plan, up to today.")
-            state = outcomes[args.command]
+            state = args.outcome
             try:
                 selected = activities.record(db, args.id, day, args.activities, state)
             except ValueError as error:

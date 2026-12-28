@@ -2,9 +2,11 @@
 
 Product exploration · 27 December 2026 · [Original resolution notes](why-resolutions-fail.md)
 
-## Current release scope
+## What ships today
 
-Prioritize one-command skill installation, conversational planning and confirmation, local validation, turn-end reminders and playful Claude spinner verbs. Keep basic progress review and localhost setup. The current 100 entries are sufficient for this release. Defer the 500-message collection, analytics dashboard, heatmaps, daemon, desktop notifications, Rust rewrite, annual letters and mobile app. Later ideas below are exploratory.
+See the [README](../README.md) for supported commands, installation and client differences. The CLI, local browser setup and skill share a local database. Plans can start later, track quietly, send reminders on selected days and count independent activities. Reviews include recent outcomes and annual progress.
+
+The rest of this document preserves the original design exploration. Features such as snoozing, personal message editors, desktop notifications, dashboards and a mobile app remain proposals.
 
 ## The product bet
 
@@ -79,7 +81,9 @@ The same rule can cover a household task. On Tuesday evenings, show “Bins out 
 
 ## Quotes and encouragement
 
-The deferred target is **500 curated messages** stored locally. The current collection has 90 daily messages and 10 review questions. Use the [starter library](resolution-messages.md) as an editorial reference when selecting the remaining 400. Include occasional sharp observations alongside practical prompts and encouragement. Keep three sources distinct in the editor and preview.
+The [shipped catalog](../README.md#quotes-and-contextual-messages) contains 500 local messages. Ten review questions and the spinner copy are separate. The [original drafts](resolution-messages.md) preserve the editorial rationale.
+
+A future message editor could distinguish three sources.
 
 - **Published quotations** carry the exact wording, author, work, source link and reuse terms. Verify attribution and permission before distribution.
 - **Our own lines** include observations about behaviour, encouragement and practical prompts. Use the product voice and retain provenance internally.
@@ -97,7 +101,7 @@ At setup, ask optionally “When things get difficult, what would you like to he
 
 ## Where do I stand?
 
-The proposed command `unskip status` opens the report in a separate terminal. The same view is available in the local browser or through an explicit skill request.
+Today `unskip status` lists plans and today’s state in the current terminal. Use `unskip review` for recorded progress. A richer browser report is a possible extension.
 
 Use the current time in the plan’s chosen time zone. Record the actual start, deadline if any, scheduled opportunities, pauses, changes and logged outcomes. Group by local date and preserve earlier schedules when a plan changes. Refresh on wake and on request. Skip stale reminders after sleep or travel. Ask before moving a plan to another time zone.
 
@@ -145,7 +149,7 @@ Sources checked on 27 December 2026 include [Claude settings](https://code.claud
 1. **Prove the integration first.** Use one fictional commitment and two open terminals on macOS. Check Claude Code and Codex separately. Verify silent delivery, a single reminder across both, ordinary task isolation and clean removal alongside existing hooks. Document any model inputs the client cannot expose for verification.
 2. **Complete one local workflow.** Support a recurring action and a cumulative target. Create, confirm, remind, log, correct, review and retire. Distinguish snoozing a notice from skipping an action. Support late entries and undo. Test a missed week, a change of time zone, a revised goal and the December–January boundary with a simulated clock.
 3. **Connect the interfaces.** Use the same stored plans and checks for terminal and local browser. Start with structured entry and an optional explicitly invoked skill for free text. Explain what the agent receives before a personal review. Test a harmful request, an ambiguous request and an ambitious but feasible plan through each route. Document limits of offline checks.
-4. **Pilot before expanding.** Use the starter library. Let users hide sensitive text on shared screens. Include local export, deletion and uninstall that preserves data unless deletion is requested. Test denied notifications, sleep and restart, plus recovery from an interrupted reminder. Track delivery attempts separately from acknowledgments.
+4. **Pilot before expanding.** Test the shipped library. Let users hide sensitive text on shared screens. Include local export, deletion and uninstall that preserves data unless deletion is requested. Test denied notifications, sleep and restart, plus recovery from an interrupted reminder. Track delivery attempts separately from acknowledgments.
 
 Keep the optional skill and hook adapters in that repository. Before a public release, confirm visibility and licensing, use fictional examples, exclude local data and private conversation links, and check package names before choosing a distribution channel.
 

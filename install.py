@@ -9,13 +9,22 @@ import shlex
 import shutil
 import sys
 import tempfile
+import tomllib
 
 from unskip_display import MODES, SPINNERS, TIPS
 
 
 ROOT = Path(__file__).resolve().parent
-RUNTIME = ("unskip.py", "unskip_rules.py", "unskip_activities.py", "unskip_messages.py", "unskip_proverbs.py", "unskip_web.py", "unskip_schedule.py", "unskip_safety.py", "unskip_display.py")
 MARKER = ".unskip-install.json"
+
+
+def runtime_files():
+    """Install the same modules that ship in the standalone wheel."""
+    with (ROOT / "pyproject.toml").open("rb") as stream:
+        modules = tomllib.load(stream)["tool"]["setuptools"]["py-modules"]
+    if "unskip" not in modules or not all(name.isidentifier() for name in modules):
+        raise ValueError("Invalid runtime module list in pyproject.toml")
+    return [f"{name}.py" for name in modules]
 
 
 def paths(client):
@@ -159,7 +168,7 @@ def configure(client, remove=False, mode=None):
             scripts = staging / "scripts"
             staging.mkdir(mode=0o700)
             scripts.mkdir()
-            for source in RUNTIME:
+            for source in runtime_files():
                 shutil.copyfile(ROOT / source, scripts / source)
             skill = ROOT / "skills/unskip"
             instructions = (skill / "SKILL.md").read_text()

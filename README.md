@@ -1,6 +1,6 @@
 # Unskip
 
-A local reminder for the promises you make to yourself. Tell your coding agent what you want to do, choose a smaller step for difficult days, and see a reminder when a turn finishes.
+Track personal commitments in your terminal. Choose a smaller step for difficult days, log progress quietly or get a reminder at a coding break.
 
 Unskip works without Obsidian, a vault, a memory plugin or an account. Standalone setup uses Python 3.11+ and its standard library. Plans and logs go to `~/.unskip/plans.sqlite` by default. Use `UNSKIP_HOME` to choose another local folder. An agent's own conversation history, memory settings and external hooks are controlled by that agent. Use standalone setup to keep the plan out of an agent conversation.
 
@@ -12,11 +12,11 @@ For macOS with Python 3.11 or later, run one command from the repository root. C
 python install.py both
 ```
 
-The installer checks for `claude`, `codex`, and `agy` on your shell's `PATH`. It leaves missing clients untouched. If none are available, it exits successfully without writing files. You can still use `python unskip.py init` or `python unskip.py web`.
+The installer checks for `claude`, `codex`, and `agy` on your shell's `PATH`. It skips missing clients, even when you name one directly. It never installs the coding agents themselves. If none are available, it exits successfully without changing any client configuration. You can still use `python unskip.py init` or `python unskip.py web`.
 
 To configure a client before installing its CLI or when it lives outside `PATH`, run `python install.py claude --mode immersive --force`. This bypasses only detection. A configuration error leaves other clients free to install and produces exit code 1 after the summary. Uninstall works even after removing a CLI.
 
-Restart the client. For Claude and Codex, open `/hooks`, review the Unskip Stop command and approve it in clients that require trust. Codex skips untrusted hooks. The installer uses the Python interpreter that ran setup, so keep that interpreter available. It copies the skill and runtime into the user skills directory. Rerun the same command after updating the checkout.
+Restart the client. For Claude and Codex, open `/hooks`, review the Unskip Stop command and approve it in clients that require trust. Codex skips untrusted hooks. The installer uses the Python interpreter that ran setup, so keep that interpreter available. It copies the skill and runtime into the user skills directory. After updating this checkout, rerun the installer for your clients and restart them.
 
 | Client | Invoke | User files with default settings |
 | --- | --- | --- |
@@ -40,7 +40,7 @@ python install.py antigravity --mode immersive
 | `immersive` | Replaces built-in spinner verbs and tips with Unskip content | Up to three general tips per day, at least two hours apart | Alternates phrases and tips while working |
 | `reminders-only` | Restores your original spinner settings | Due reminders only | No working text |
 
-All modes deliver eligible reminders. Static phrases and tips are generic. They never mention private plan data. The collection contains 36 spinner phrases and 24 tips. Switch to reminders only with `python install.py all --mode reminders-only` if all three clients are installed. Naming a client installs it if missing.
+All modes deliver eligible reminders. Static phrases and tips are generic. They never mention private plan data. The collection contains 36 spinner phrases and 24 tips. Use `python install.py claude --mode reminders-only` to turn off Unskip’s spinner changes while keeping Claude reminders.
 
 - [Claude spinner settings](https://code.claude.com/docs/en/settings-reference#spinnerverbs) control rotation. Timing and visibility depend on Claude. Immersive mode enables tips and saves the previous settings for restoration. Restart Claude after changes.
 - [Codex Stop hooks](https://learn.chatgpt.com/docs/hooks) display messages as UI warnings. A due reminder takes precedence over a tip. Review changed commands in `/hooks` after changing modes. Codex controls its own spinner.
@@ -53,9 +53,9 @@ All modes deliver eligible reminders. Static phrases and tips are generic. They 
 3. Keep working. The first eligible turn ending after the chosen time can show a reminder like **Unskip [1] Read 10 pages · Smaller option: Read one page**.
 4. Ask the skill to record a full, partial or skipped day by ID. Try `/unskip review 1` in Claude or `$unskip review 1` in Codex.
 
-Routine delivery runs a local Python command with no model request. It returns only a UI message when due. It sends no additional model context and never opens transcript files. Skill metadata may still be listed by the client. Explicit conversations use your agent and include the details you share. The action and fallback can appear on screen or in client event logs. Keep sensitive content out of those fields.
+Routine delivery runs a local Python command with no model request. It emits display text, never opens transcript files and supplies no additional model context. Skill metadata may still be listed by the client. Explicit conversations use your agent and include the details you share. The action and fallback can appear on screen or in client event logs. Keep sensitive content out of those fields.
 
-Plans live in local, unencrypted SQLite under `~/.unskip`. Both clients share the daily claim, so a plan can appear once per local day. A claim is recorded before display. A closed session or dropped UI event can therefore lose a reminder. A displayed reminder counts as done only after you log it.
+Plans live in local, unencrypted SQLite under `~/.unskip`. All three clients and the standalone viewer share one reminder per plan per local day. A claim is recorded before display. A closed session or dropped UI event can therefore lose a reminder. A displayed reminder counts as done only after you log it.
 
 ## Timing is optional
 
@@ -70,7 +70,7 @@ python unskip.py schedule 3 --at 21:00 --days sun --from 2027-07-01
 python unskip.py review 2
 ```
 
-Reminder days control notices only. You can log a visit on any day from the agreed start through today. Annual targets count distinct days marked done in the calendar year. A rest day needs no entry. Schedule changes preserve history. Omitted weekdays keep the existing cadence. Use `--days daily` to return to every day.
+Reminder days control notices only. You can log a visit on any day from the agreed start through today. By default, annual targets count distinct days marked done in the calendar year. For separate goals within one plan, use [independent activities](#counting-independent-activities). A rest day needs no entry. Schedule changes preserve history. Omitted weekdays keep the existing cadence. Use `--days daily` to return to every day.
 
 For annual targets, December defaults to January 1 of the coming year. Otherwise January 1 of the current year applies. You can start today or choose a different date. A January 5 signup can record actual January 1–4 progress. Blank days stay unknown. Future commitments are upcoming and have no score until they start. Changing the reminder clock leaves the tracking date intact. The terminal shows a colour year banner on compatible displays. Set `NO_COLOR=1` for plain text. Dictation uses your device's voice input.
 
@@ -106,19 +106,19 @@ The skill reviews intent and consequences during conversation. Local screening a
 python install.py both --uninstall
 ```
 
-Use `python install.py antigravity --uninstall` for Antigravity or `python install.py all --uninstall` for all three. Restart the clients. Removal restores managed display settings that have not been edited since installation. Your local history stays available. The installer stops on unmanaged skills, locally modified skill files or unsupported settings formats. For an existing manually copied skill, move that directory aside before installing.
+Use `python install.py antigravity --uninstall` for Antigravity or `python install.py all --uninstall` for all three. Restart the clients. Removal restores managed display settings that have not been edited since installation. Your local history stays available. The installer reports an error for an unmanaged skill, modified skill files or an unsupported settings format, then continues with other selected clients. For an existing manually copied skill, move that directory aside before installing.
 
 ## Standalone use
 
-The CLI and browser work without installing agent integrations. Use `python unskip.py watch --scheduled` in a separate terminal for time-based reminders. The optional signal viewer, `python unskip.py watch`, listens for the standalone `turn-ended.sh` adapter. Installed clients deliver reminders directly and need no viewer. Use a single delivery mode to avoid competing for the same reminder.
+Choose terminal or browser setup. Neither requires an agent integration.
 
-## Set up a resolution
+Run `python unskip.py web` to open the browser on a temporary loopback port. Use `--no-open` to print the address instead. Stop setup with Ctrl+C when finished. The browser handles setup only.
 
-Run `python unskip.py web` to open the browser on a temporary loopback port. Use `--no-open` to print the address instead. Stop setup with Ctrl+C when finished. Standalone delivery requires a running viewer.
+Use `python unskip.py init` in the terminal to paste a list, choose a goal, a flexible action and an optional fallback. Leave the list blank on a later run to choose from saved goals. Declining activation retains the goal. Both setup paths check overlapping times, identical fallback wording, daily durations of 24 hours or more and explicit risk patterns. Review the plan yourself before activating it.
 
-Use `python unskip.py init` in the terminal to paste a list, choose a goal, a flexible action and an optional fallback. Leave the list blank on a later run to choose from saved goals. Declining activation retains the goal. Both setup paths check overlapping times, identical fallback wording, daily durations over 24 hours and explicit risk patterns. Review the plan yourself before activating it.
+For daily timed plans with explicit quantities, setup compares daily pace against targets such as “Read 200 pages in 2 weeks”. It checks fallback duration and flags sessions that run past midnight. Local pace checks use matching quantity labels and explicit day or week intervals.
 
-For plans with explicit quantities, setup compares daily pace against targets such as “Read 200 pages in 2 weeks”. It checks fallback duration and flags sessions that run past midnight. Local pace checks use matching quantity labels and explicit day or week intervals.
+For timed reminders, leave `python unskip.py watch --scheduled` running in another terminal. For event-based delivery, run `python unskip.py watch` and have your own adapter call `sh turn-ended.sh` after each turn. Installed clients deliver reminders directly and need no viewer. Choose one delivery mode.
 
 ## Quotes and contextual messages
 
@@ -134,20 +134,23 @@ python unskip.py quote calendar
 
 The 500 local messages include 75 English proverbs verified against [Thomas Preston’s numbered collection](https://www.gutenberg.org/ebooks/39281), 100 reflections, 75 prompts to begin, 75 recovery messages, 75 about momentum, 50 humorous lines and 50 calendar prompts. Preston compiled the sayings. The numbers in the attribution identify entries. The separate spinner lists and ten review questions are outside this count.
 
-Scheduled resolution reminders show the smaller option on the start date. Later reminders use recent outcomes, gaps in logging and the local calendar. A skip brings back the smaller option. Missing logs never count as skips. Calendar prompts cover January, midyear, December, month openings and Mondays. On other days the calendar command may have no matching line.
+Scheduled resolution reminders show the smaller option on the start date. Later reminders use recent outcomes, gaps in logging and the local calendar. A skip logged yesterday brings back the smaller option. Missing logs never count as skips. Calendar prompts cover January, midyear, December, month openings and Mondays. On other days the calendar command may have no matching line.
 
 Each line has a shared 30-day cooldown across plans and on-demand requests. Tracking-only plans stay silent. Quick reminders created with `add` stay plain. No network connection or model call is needed to select a message.
 
-Use the plan ID from `status` to update a day. The most recent entry replaces the previous outcome. Undo clears the recorded outcome and suppresses repeat reminders for that day.
+## Logging and review
+
+For a single activity, use the plan ID from `python unskip.py status` to update a day. The most recent entry replaces the previous outcome. Undo clears the recorded outcome and suppresses repeat reminders for that day.
 
 ```sh
+python unskip.py done 1
 python unskip.py partial 1
-python unskip.py skip 1 --date 2026-12-26
+python unskip.py skip 1
 python unskip.py undo 1
 python unskip.py review
 ```
 
-Run `python unskip.py review 1` to limit output to plan 1. Reviews draw from ten questions based on recorded activity. Empty logs receive no interpretation.
+Use `--date YYYY-MM-DD` after a log command to backfill a day from the tracking start through today. Run `python unskip.py review 1` to see the last seven days and any annual progress for plan 1. Reviews draw from ten questions based on recorded activity. Empty logs receive no interpretation.
 
 ## Verification
 

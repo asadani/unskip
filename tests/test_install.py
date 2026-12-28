@@ -223,6 +223,9 @@ class InstallationTests(unittest.TestCase):
         busy = {"agent_state":"working", "conversation_id":"test"}
         self.assertIn("Unskip", self.run_command(*command, data=busy).stdout)
         self.run_command(*command[:-3], "add", "--at", "00:00", data="Check the oven")
+        # Simulate upgrading an older database via the idle callback alone.
+        with closing(sqlite3.connect(Path(self.env["UNSKIP_HOME"]) / "plans.sqlite")) as db, db:
+            db.execute("DROP TABLE deferred_alerts")
         idle = dict(busy, agent_state="idle")
         notice = self.run_command(*command, data=idle).stdout
         self.assertIn("Check the oven", notice)

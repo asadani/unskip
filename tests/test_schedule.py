@@ -7,7 +7,7 @@ import unittest
 
 import unskip
 from unskip_rules import activate, assess, save_goals
-from unskip_schedule import normalize, planning_year
+from unskip_schedule import normalize, planning_year, store_schedule
 from unskip_web import render
 
 
@@ -73,6 +73,16 @@ class ScheduleTests(unittest.TestCase):
             unskip.review(self.db, date(2099, 7, 6))
         self.assertIn("1/200 completed days", output.getvalue())
         self.assertIn("0 skipped", output.getvalue())
+
+    def test_quiet_schedule_clears_cached_notice(self):
+        now = datetime(2099, 1, 1, 9)
+        with self.db:
+            self.db.execute("INSERT INTO plans VALUES (1, 'Practice', '08:00')")
+        self.assertEqual(unskip.claim(self.db, now, viewer="test"), (1, "Practice"))
+        with self.db:
+            self.db.execute("UPDATE plans SET start='' WHERE id=1")
+            store_schedule(self.db, 1, normalize("", now=now))
+        self.assertIsNone(unskip.claim(self.db, now, viewer="test"))
 
     def test_old_plan_and_old_database(self):
         with self.db:
