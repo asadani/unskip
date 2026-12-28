@@ -1,7 +1,7 @@
 interface:
   display_name: "Unskip"
-  short_description: "Review a personal commitment and plan a realistic next step"
-  default_prompt: "Use $unskip to review one resolution and suggest a smaller action for busy days."
+  short_description: "Life gets busy. Unskip your resolutions."
+  default_prompt: "Use $unskip to help me keep my resolutions."
 
 policy:
   allow_implicit_invocation: false

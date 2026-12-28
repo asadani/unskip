@@ -86,6 +86,22 @@ class InstallationTests(unittest.TestCase):
         self.assertEqual(self.claude.parent.read_text(), "keep")
         self.assertTrue(self.skill.is_dir())
 
+    def test_client_specific_skill_metadata(self):
+        self.install("all")
+        claude = self.claude.parent / "skills/unskip"
+        antigravity = Path(self.env["HOME"]) / ".gemini/config/skills/unskip"
+        for folder in (claude, self.skill, antigravity):
+            with self.subTest(folder=folder):
+                metadata = folder / "agents/openai.yaml"
+                self.assertEqual(metadata.exists(), folder == self.skill)
+                header, body = (folder / "SKILL.md").read_text().split("\n---\n", 1)
+                self.assertEqual("disable-model-invocation: true" in header, folder == claude)
+                self.assertNotIn("disable-slash-command: true", header)
+                self.assertIn("/unskip", header)
+                self.assertEqual("idle status line" in body, folder == antigravity)
+        self.assertEqual((self.skill / "agents/openai.yaml").read_bytes(),
+                         (ROOT / "skills/unskip/agents/openai.yaml").read_bytes())
+
     def test_round_trip_and_repeat(self):
         original = {"theme": "light", "hooks": {"Stop": [{"hooks": []}]}}
         self.claude.parent.mkdir()

@@ -30,6 +30,16 @@ Restart the client. For Claude and Codex, open `/hooks`, review the Unskip Stop 
 | Codex CLI | `$unskip` | `~/.agents/skills/unskip`, `~/.codex/hooks.json` |
 | Antigravity CLI | `/unskip` | `~/.gemini/config/skills/unskip`, `~/.gemini/antigravity-cli/settings.json` |
 
+### How each client invokes Unskip
+
+All three clients use the same [SKILL.md](skills/unskip/SKILL.md). Run the installer to apply the client-specific settings.
+
+- **[Claude Code](https://code.claude.com/docs/en/skills)** — The installer adds `disable-model-invocation: true` to the installed skill. Start with `/unskip`.
+- **[Codex](https://developers.openai.com/codex/skills/)** — Only Codex receives [agents/openai.yaml](skills/unskip/agents/openai.yaml). It supplies the display name, tagline and suggested prompt. The setting `allow_implicit_invocation: false` keeps invocation explicit via `$unskip`.
+- **[Antigravity](https://antigravity.google/docs/skills/)** — Use `/unskip`. Antigravity can also load matching skills automatically. Unskip's instructions tell it to leave unrelated tasks alone. The client can still load the skill before it reads that instruction.
+
+Scheduled reminders run separately through a local hook or status line. You can receive them without opening the skill.
+
 ## Display modes
 
 Run the installer again to switch. With no mode specified, upgrades retain the selected mode. Fresh installs default to subtle for Claude and Antigravity, and reminders only for Codex.

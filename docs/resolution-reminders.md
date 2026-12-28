@@ -127,7 +127,7 @@ The installed Stop command checks the local plan, optionally returns a user-faci
 
 The standalone signal adapter remains available for a separate viewer. The installed integration uses a UI notice. Neither path should add model context or read transcripts.
 
-For optional conversational reviews, set Claude’s `disable-model-invocation: true` and Codex’s `allow_implicit_invocation: false`. An installed skill may still have discoverable metadata. Only share the requested resolution summary on explicit invocation. Offer a separate session for people who want the review kept outside coding history.
+Follow the [client invocation settings](../README.md#how-each-client-invokes-unskip). Antigravity can match skills automatically, so test for unintended activation on unrelated tasks. Only share the requested resolution summary on explicit invocation. Offer a separate session for people who want the review kept outside coding history.
 
 Before release, test two concurrent coding sessions with a distinctive dummy goal. Verify that it appears once on the chosen surface and only in the intended UI output. Check project files, unrelated transcripts and model inputs for accidental disclosure. Check that a failed reminder cannot interrupt the coding turn. Treat isolation as unverified until tested.
 
@@ -162,7 +162,7 @@ Keep the optional skill and hook adapters in that repository. Before a public re
 
 ## What to test before building a full app
 
-[Vibe Check](https://github.com/majidmanzarpour/vibe-check) already offers Claude Code wellness reminders with shared timers. Test whether personal commitments, fallback actions and coordination across agents add value.
+Test whether smaller fallback actions help people keep a commitment on busy days and whether reminders stay coordinated across agents.
 
 For a two-week trial, ask a handful of developers to pick one recurring action. Alternate comparable days between a fixed-time reminder and the next agent pause. Keep the message and action identical. Include days with no agent pause so missed opportunities are visible.
 
